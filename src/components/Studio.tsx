@@ -6,7 +6,17 @@ import {
   useState,
   type ChangeEvent,
 } from "react";
-import { Blocks, CircleAlert, FlaskConical, LogOut, Plus, RefreshCw, Upload } from "lucide-react";
+import {
+  Blocks,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  FlaskConical,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Upload,
+} from "lucide-react";
 import {
   deleteAgentRow,
   deleteServerRow,
@@ -47,6 +57,15 @@ const SELECTED_KEY = "mcp-agent-studio:selected-agent";
 
 type MobilePane = "palette" | "canvas" | "inspector";
 type AppMode = "studio" | "playground";
+type PanelSide = "connections" | "inspector";
+
+const PANEL_DIVIDER_WIDTH = 8;
+const COLLAPSED_PANEL_WIDTH = 40;
+const CANVAS_MIN_WIDTH = 320;
+const PANEL_WIDTHS = {
+  connections: { min: 260, max: 520 },
+  inspector: { min: 280, max: 560 },
+};
 
 type ConfirmState = {
   title: string;
@@ -114,6 +133,113 @@ function reconcileLinks(
   };
 }
 
+function PanelResizeHandle({
+  side,
+  width,
+  minWidth,
+  maxWidth,
+  onResize,
+}: {
+  side: PanelSide;
+  width: number;
+  minWidth: number;
+  maxWidth: number;
+  onResize: (side: PanelSide, width: number) => void;
+}) {
+  const start = useRef<{ x: number; width: number } | null>(null);
+  const label = side === "connections" ? "connections panel" : "inspector panel";
+
+  return (
+    <div
+      role="separator"
+      aria-label={`Resize ${label}`}
+      aria-orientation="vertical"
+      aria-valuemin={minWidth}
+      aria-valuemax={maxWidth}
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        start.current = { x: event.clientX, width };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (!start.current) return;
+        const pointerDelta = event.clientX - start.current.x;
+        onResize(side, start.current.width + (side === "connections" ? pointerDelta : -pointerDelta));
+      }}
+      onPointerUp={() => {
+        start.current = null;
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+      }}
+      onKeyDown={(event) => {
+        const step = event.shiftKey ? 64 : 16;
+        if (event.key === "Home") {
+          event.preventDefault();
+          onResize(side, minWidth);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          onResize(side, maxWidth);
+        } else if (
+          (side === "connections" && event.key === "ArrowRight") ||
+          (side === "inspector" && event.key === "ArrowLeft")
+        ) {
+          event.preventDefault();
+          onResize(side, width + step);
+        } else if (
+          (side === "connections" && event.key === "ArrowLeft") ||
+          (side === "inspector" && event.key === "ArrowRight")
+        ) {
+          event.preventDefault();
+          onResize(side, width - step);
+        }
+      }}
+      className="group relative hidden w-2 touch-none cursor-col-resize items-center justify-center outline-none lg:flex focus-visible:bg-primary/10"
+    >
+      <span
+        aria-hidden
+        className="absolute inset-y-0 w-px bg-border/80 transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary"
+      />
+      <span
+        aria-hidden
+        className="relative h-8 w-1 rounded-full bg-transparent transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary"
+      />
+    </div>
+  );
+}
+
+function CollapsedPanelRail({
+  side,
+  onOpen,
+}: {
+  side: PanelSide;
+  onOpen: () => void;
+}) {
+  const isConnections = side === "connections";
+  const label = isConnections ? "Connections" : "Inspector";
+
+  return (
+    <aside
+      aria-label={`${label} panel collapsed`}
+      className={cn(
+        "hidden w-10 shrink-0 items-start justify-center bg-panel py-2 lg:flex",
+        isConnections ? "border-r border-border" : "border-l border-border",
+      )}
+    >
+      <IconButton label={`Expand ${label.toLowerCase()} panel`} onClick={onOpen}>
+        {isConnections ? (
+          <ChevronRight className="size-4" aria-hidden />
+        ) : (
+          <ChevronLeft className="size-4" aria-hidden />
+        )}
+      </IconButton>
+    </aside>
+  );
+}
+
 export default function Studio({ userId, email, onSignOut }: StudioProps) {
   const [servers, setServers] = useState<McpServer[]>([]);
   const [tools, setTools] = useState<McpTool[]>([]);
@@ -136,13 +262,87 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
   const [findingsOpen, setFindingsOpen] = useState(false);
   const [appMode, setAppMode] = useState<AppMode>("studio");
   const [mobilePane, setMobilePane] = useState<MobilePane>("canvas");
+  const [connectionsOpen, setConnectionsOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [connectionsWidth, setConnectionsWidth] = useState(320);
+  const [inspectorWidth, setInspectorWidth] = useState(360);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
 
   const toastTimer = useRef<number | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const previousTitle = useRef<string>(typeof document === "undefined" ? "" : document.title);
+
+  const resizePanel = useCallback(
+    (side: PanelSide, requestedWidth: number) => {
+      const bounds = PANEL_WIDTHS[side];
+      const gridWidth = workspaceRef.current?.getBoundingClientRect().width ?? window.innerWidth;
+      const availableWidth =
+        gridWidth -
+        CANVAS_MIN_WIDTH -
+        (connectionsOpen ? PANEL_DIVIDER_WIDTH : COLLAPSED_PANEL_WIDTH) -
+        (inspectorOpen ? PANEL_DIVIDER_WIDTH : COLLAPSED_PANEL_WIDTH);
+      const otherWidth =
+        side === "connections"
+          ? inspectorOpen
+            ? inspectorWidth
+            : 0
+          : connectionsOpen
+            ? connectionsWidth
+            : 0;
+      const maxWidth = Math.max(bounds.min, Math.min(bounds.max, availableWidth - otherWidth));
+      const nextWidth = Math.max(bounds.min, Math.min(maxWidth, requestedWidth));
+
+      if (side === "connections") setConnectionsWidth(nextWidth);
+      else setInspectorWidth(nextWidth);
+    },
+    [connectionsOpen, connectionsWidth, inspectorOpen, inspectorWidth],
+  );
+
+  useEffect(() => {
+    function fitPanelsToViewport() {
+      if (window.innerWidth < 1024) return;
+      const gridWidth = workspaceRef.current?.getBoundingClientRect().width;
+      if (!gridWidth) return;
+
+      const availableWidth =
+        gridWidth -
+        CANVAS_MIN_WIDTH -
+        (connectionsOpen ? PANEL_DIVIDER_WIDTH : COLLAPSED_PANEL_WIDTH) -
+        (inspectorOpen ? PANEL_DIVIDER_WIDTH : COLLAPSED_PANEL_WIDTH);
+      let overflow =
+        (connectionsOpen ? connectionsWidth : 0) +
+        (inspectorOpen ? inspectorWidth : 0) -
+        availableWidth;
+      if (overflow <= 0) return;
+
+      let nextConnectionsWidth = connectionsWidth;
+      let nextInspectorWidth = inspectorWidth;
+      if (inspectorOpen) {
+        const shrink = Math.min(
+          overflow,
+          nextInspectorWidth - PANEL_WIDTHS.inspector.min,
+        );
+        nextInspectorWidth -= shrink;
+        overflow -= shrink;
+      }
+      if (connectionsOpen && overflow > 0) {
+        nextConnectionsWidth = Math.max(
+          PANEL_WIDTHS.connections.min,
+          nextConnectionsWidth - overflow,
+        );
+      }
+
+      if (nextConnectionsWidth !== connectionsWidth) setConnectionsWidth(nextConnectionsWidth);
+      if (nextInspectorWidth !== inspectorWidth) setInspectorWidth(nextInspectorWidth);
+    }
+
+    fitPanelsToViewport();
+    window.addEventListener("resize", fitPanelsToViewport);
+    return () => window.removeEventListener("resize", fitPanelsToViewport);
+  }, [connectionsOpen, connectionsWidth, inspectorOpen, inspectorWidth]);
 
   const showToast = useCallback((message: string) => {
     setToast({ id: Date.now(), message });
@@ -968,10 +1168,41 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
     );
   }
 
-  const paneClass = (pane: MobilePane) =>
-    mobilePane === pane ? "block" : "hidden lg:block";
+  const paneClass = (pane: MobilePane, desktopOpen = true) => {
+    if (mobilePane === pane) return desktopOpen ? "block" : "block lg:hidden";
+    return desktopOpen ? "hidden lg:block" : "hidden";
+  };
   // The canvas root is a flex column, so its visibility classes use flex.
   const canvasVisibility = mobilePane === "canvas" ? "flex" : "hidden lg:flex";
+  const gridWidth = workspaceRef.current?.getBoundingClientRect().width ?? window.innerWidth;
+  const availablePanelWidth =
+    gridWidth -
+    CANVAS_MIN_WIDTH -
+    (connectionsOpen ? PANEL_DIVIDER_WIDTH : COLLAPSED_PANEL_WIDTH) -
+    (inspectorOpen ? PANEL_DIVIDER_WIDTH : COLLAPSED_PANEL_WIDTH);
+  const connectionsMaxWidth = Math.max(
+    PANEL_WIDTHS.connections.min,
+    Math.min(
+      PANEL_WIDTHS.connections.max,
+      availablePanelWidth - (inspectorOpen ? inspectorWidth : 0),
+    ),
+  );
+  const inspectorMaxWidth = Math.max(
+    PANEL_WIDTHS.inspector.min,
+    Math.min(
+      PANEL_WIDTHS.inspector.max,
+      availablePanelWidth - (connectionsOpen ? connectionsWidth : 0),
+    ),
+  );
+  const gridTemplateColumns = [
+    connectionsOpen
+      ? `${connectionsWidth}px ${PANEL_DIVIDER_WIDTH}px`
+      : `${COLLAPSED_PANEL_WIDTH}px`,
+    `minmax(${CANVAS_MIN_WIDTH}px, 1fr)`,
+    inspectorOpen
+      ? `${PANEL_DIVIDER_WIDTH}px ${inspectorWidth}px`
+      : `${COLLAPSED_PANEL_WIDTH}px`,
+  ].join(" ");
 
   return (
     <div className="studio-shell relative isolate flex h-[100dvh] flex-col overflow-hidden bg-background">
@@ -1090,11 +1321,15 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
             />
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[320px_minmax(0,1fr)_360px]">
+          <div
+            ref={workspaceRef}
+            className="flex min-h-0 flex-1 flex-col lg:grid"
+            style={{ gridTemplateColumns }}
+          >
             <PaletteRail
               className={cn(
-                "border-b border-primary/15 lg:border-b-0 lg:border-r",
-                paneClass("palette"),
+                "min-w-0 border-b border-primary/15 lg:border-b-0 lg:border-r",
+                paneClass("palette", connectionsOpen),
               )}
               servers={servers}
               tools={tools}
@@ -1102,6 +1337,7 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
               attachedServerIds={draft.serverIds}
               hasAgent={Boolean(selectedAgent)}
               discovering={discovering}
+              onClose={() => setConnectionsOpen(false)}
               onAddServer={() => {
                 setEditingServer(null);
                 setAddServerOpen(true);
@@ -1120,6 +1356,17 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
               onLoadDefaults={() => void handleLoadDefaults()}
               seedingDefaults={seedingDefaults}
             />
+            {connectionsOpen ? (
+              <PanelResizeHandle
+                side="connections"
+                width={connectionsWidth}
+                minWidth={PANEL_WIDTHS.connections.min}
+                maxWidth={connectionsMaxWidth}
+                onResize={resizePanel}
+              />
+            ) : (
+              <CollapsedPanelRail side="connections" onOpen={() => setConnectionsOpen(true)} />
+            )}
 
             <AgentCanvas
               className={canvasVisibility}
@@ -1137,14 +1384,29 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
               onClearAll={clearAllCanvas}
             />
 
+            {inspectorOpen ? (
+              <PanelResizeHandle
+                side="inspector"
+                width={inspectorWidth}
+                minWidth={PANEL_WIDTHS.inspector.min}
+                maxWidth={inspectorMaxWidth}
+                onResize={resizePanel}
+              />
+            ) : (
+              <CollapsedPanelRail side="inspector" onOpen={() => setInspectorOpen(true)} />
+            )}
             <Inspector
-              className={cn("border-l border-primary/15", paneClass("inspector"))}
+              className={cn(
+                "min-w-0 border-l border-primary/15",
+                paneClass("inspector", inspectorOpen),
+              )}
               agent={selectedAgent}
               draft={draft}
               dirty={dirty}
               saving={saving}
               findings={findings}
               findingsOpen={findingsOpen}
+              onClose={() => setInspectorOpen(false)}
               onPatch={patchDraft}
               onSave={() => void handleSave()}
               onValidate={() => setFindingsOpen((value) => !value)}

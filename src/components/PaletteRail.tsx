@@ -6,6 +6,7 @@ import {
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   CircleAlert,
   KeyRound,
@@ -183,7 +184,7 @@ export default function PaletteRail({
   }
 
   return (
-    <div className={cn("min-h-0 flex-1 overflow-y-auto bg-panel", className)}>
+    <div className={cn("min-h-0 min-w-0 flex-1 overflow-y-auto bg-panel", className)}>
       {/* ------------------------------ Server registry ------------------------------ */}
       <section aria-labelledby="connections-heading">
         <header className="flex items-center justify-between gap-2 px-3 pb-2 pt-3">
@@ -198,12 +199,22 @@ export default function PaletteRail({
               {servers.length}
             </span>
           </div>
-          <Button size="sm" variant="secondary" onClick={onAddServer}>
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label="Add connection"
+            title="Add connection"
+            onClick={onAddServer}
+          >
             <Plus className="size-3.5" aria-hidden />
-            Add connection
+            Add
           </Button>
-          <IconButton label="Collapse connections panel" onClick={onClose}>
-            <ChevronRight className="size-4" aria-hidden />
+          <IconButton
+            label="Collapse connections panel"
+            className="hidden lg:inline-flex"
+            onClick={onClose}
+          >
+            <ChevronLeft className="size-4" aria-hidden />
           </IconButton>
         </header>
 

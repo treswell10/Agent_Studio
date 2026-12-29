@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import {
   Braces,
-  ChevronLeft,
+  ChevronRight,
   CopyPlus,
   FileCode,
   Save,
@@ -14,7 +14,15 @@ import { cn } from "../lib/cn";
 import { DEFAULT_AGENT_MODEL, DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE } from "../lib/defaults";
 import type { Agent, AgentDraft } from "../lib/types";
 import type { Finding, FindingSeverity, FindingTarget } from "../lib/validate";
-import { Badge, Button, Spinner, inputClass, labelClass, type BadgeTone } from "./ui";
+import {
+  Badge,
+  Button,
+  IconButton,
+  Spinner,
+  inputClass,
+  labelClass,
+  type BadgeTone,
+} from "./ui";
 
 const MODEL_PRESETS = [
   DEFAULT_AGENT_MODEL,
@@ -101,7 +109,7 @@ export default function Inspector({
   return (
     <aside
       aria-label="Agent inspector"
-      className={cn("min-h-0 flex-1 overflow-y-auto bg-panel", className)}
+      className={cn("min-h-0 min-w-0 flex-1 overflow-y-auto bg-panel", className)}
     >
       <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-panel px-4 py-2.5">
         <div className="flex items-center gap-1.5">
@@ -126,8 +134,12 @@ export default function Inspector({
             {saving ? <Spinner /> : <Save className="size-3.5" aria-hidden />}
             {saving ? "Saving…" : "Save"}
           </Button>
-          <IconButton label="Collapse inspector panel" onClick={onClose}>
-            <ChevronLeft className="size-4" aria-hidden />
+          <IconButton
+            label="Collapse inspector panel"
+            className="hidden lg:inline-flex"
+            onClick={onClose}
+          >
+            <ChevronRight className="size-4" aria-hidden />
           </IconButton>
         </div>
       </header>

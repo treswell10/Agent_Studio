@@ -183,7 +183,7 @@ export default function AgentCanvas({
     return (
       <section
         aria-label="Agent canvas"
-        className={cn("studio-canvas flex min-h-0 flex-1 flex-col", className)}
+        className={cn("studio-canvas flex min-h-0 min-w-0 flex-1 flex-col", className)}
       >
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
           <span className="flex size-11 items-center justify-center rounded-xl border border-border bg-panel">
@@ -205,7 +205,7 @@ export default function AgentCanvas({
   return (
     <section
       aria-label="Agent canvas"
-      className={cn("studio-canvas flex min-h-0 flex-1 flex-col", className)}
+      className={cn("studio-canvas flex min-h-0 min-w-0 flex-1 flex-col", className)}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/15 bg-panel/55 px-4 py-2.5 backdrop-blur-md">
         <div className="min-w-0">
