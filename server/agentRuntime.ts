@@ -17,7 +17,12 @@ type ToolInput = {
 };
 
 type RunRequest = {
+  provider?: "groq" | "openai-compatible" | "azure-openai";
+  endpoint?: string;
+  apiKey?: string;
   model?: string;
+  deploymentName?: string;
+  apiVersion?: string;
   instructions?: string;
   temperature?: number;
   maxTokens?: number;
@@ -129,6 +134,52 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+function isSameOriginRequest(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const host = req.headers.host;
+  if (!host) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function normalizeModelEndpoint(
+  raw: string,
+  provider: NonNullable<RunRequest["provider"]>,
+): string | null {
+  if (!raw.trim() || raw.length > 2048) return null;
+  try {
+    const url = new URL(raw.trim());
+    if (
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      (provider === "azure-openai" && url.protocol !== "https:") ||
+      (provider !== "azure-openai" && !["https:", "http:"].includes(url.protocol)) ||
+      (provider === "azure-openai" && url.pathname !== "/")
+    ) {
+      return null;
+    }
+    return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+function isLoopbackEndpoint(endpoint: string): boolean {
+  const hostname = new URL(endpoint).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname === "::1" ||
+    /^127\./.test(hostname)
+  );
+}
+
 function resolveRuntimeConfig(mode: string) {
   const env = loadEnv(mode, process.cwd(), "");
   const apiKey = stripQuotes(env.GROQ_API_KEY);
@@ -136,6 +187,14 @@ function resolveRuntimeConfig(mode: string) {
     /\/+$/,
     "",
   );
+  const openAiApiKey = stripQuotes(env.OPENAI_API_KEY);
+  const openAiEndpoint = (
+    stripQuotes(env.OPENAI_ENDPOINT) || "https://api.openai.com/v1"
+  ).replace(/\/+$/, "");
+  const azureApiKey = stripQuotes(env.AZURE_OPENAI_API_KEY);
+  const azureEndpoint = stripQuotes(env.AZURE_OPENAI_ENDPOINT).replace(/\/+$/, "");
+  const azureDeploymentName = stripQuotes(env.AZURE_OPENAI_DEPLOYMENT);
+  const azureApiVersion = stripQuotes(env.AZURE_OPENAI_API_VERSION) || "2024-10-21";
   const defaultModel = stripQuotes(env.MODEL) || "openai/gpt-oss-120b";
   const parsedTemp = Number(stripQuotes(env.TEMPERATURE));
   const temperature = Number.isFinite(parsedTemp) ? parsedTemp : 0.7;
@@ -146,6 +205,12 @@ function resolveRuntimeConfig(mode: string) {
   return {
     apiKey,
     endpoint,
+    openAiApiKey,
+    openAiEndpoint,
+    azureApiKey,
+    azureEndpoint,
+    azureDeploymentName,
+    azureApiVersion,
     defaultModel,
     temperature,
     maxTokens,
@@ -246,24 +311,35 @@ function attachMiddleware(
         agentModel: `groq:${cfg.defaultModel}`,
         temperature: cfg.temperature,
         maxTokens: cfg.maxTokens,
+        providerDefaults: {
+          groq: { endpoint: cfg.endpoint },
+          openaiCompatible: {
+            endpoint: cfg.openAiEndpoint,
+            configured: Boolean(cfg.openAiApiKey),
+          },
+          azureOpenAI: {
+            endpoint: cfg.azureEndpoint,
+            deploymentName: cfg.azureDeploymentName,
+            apiVersion: cfg.azureApiVersion,
+            configured: Boolean(cfg.azureApiKey),
+          },
+        },
       });
       return;
     }
 
     if (pathname === "/api/agent/run" && req.method === "POST") {
       void (async () => {
-        if (!cfg.apiKey) {
-          sendJson(res, 500, {
-            error: "GROQ_API_KEY is not set in .env.local. Add it and restart the dev server.",
-          });
-          return;
-        }
-
         let body: RunRequest;
         try {
           body = (await readJsonBody(req)) as RunRequest;
         } catch (err) {
           sendJson(res, 400, { error: err instanceof Error ? err.message : "Invalid request." });
+          return;
+        }
+
+        if (!isSameOriginRequest(req)) {
+          sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
           return;
         }
 
@@ -280,23 +356,104 @@ function attachMiddleware(
           return;
         }
 
-        const requestedModel = typeof body.model === "string" ? body.model.trim() : "";
-        let modelId = cfg.defaultModel;
-        if (requestedModel) {
-          const colonIndex = requestedModel.indexOf(":");
-          if (colonIndex > 0) {
-            const provider = requestedModel.slice(0, colonIndex).trim().toLowerCase();
-            if (provider !== "groq") {
-              sendJson(res, 400, {
-                error: `Local runner is configured for Groq (got provider "${provider}"). Switch the model to groq:${cfg.defaultModel}.`,
-              });
-              return;
-            }
-            modelId = requestedModel.slice(colonIndex + 1).trim() || cfg.defaultModel;
-          } else {
-            modelId = requestedModel;
-          }
+        const provider = body.provider ?? "groq";
+        if (
+          provider !== "groq" &&
+          provider !== "openai-compatible" &&
+          provider !== "azure-openai"
+        ) {
+          sendJson(res, 400, { error: "Choose a supported model provider." });
+          return;
         }
+
+        const requestedEndpoint =
+          typeof body.endpoint === "string" && body.endpoint.trim()
+            ? body.endpoint
+            : provider === "groq"
+              ? cfg.endpoint
+              : provider === "azure-openai"
+                ? cfg.azureEndpoint
+                : cfg.openAiEndpoint;
+        const endpoint = normalizeModelEndpoint(requestedEndpoint, provider);
+        if (!endpoint) {
+          sendJson(res, 400, {
+            error:
+              provider === "azure-openai"
+                ? "Enter an HTTPS Azure OpenAI resource URL, such as https://your-resource.openai.azure.com."
+                : "Enter a valid HTTP or HTTPS OpenAI-compatible base URL without credentials, query parameters, or a fragment.",
+          });
+          return;
+        }
+
+        const providedApiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+        if (providedApiKey.length > 8192 || /[\r\n]/.test(providedApiKey)) {
+          sendJson(res, 400, { error: "The API key is invalid or too long." });
+          return;
+        }
+        const apiKey =
+          providedApiKey ||
+          (provider === "groq"
+            ? cfg.apiKey
+            : provider === "azure-openai"
+              ? cfg.azureApiKey
+              : cfg.openAiApiKey);
+        if (provider === "groq" && !apiKey) {
+          sendJson(res, 400, {
+            error: "Add a Groq API key in Playground or set GROQ_API_KEY in .env.local.",
+          });
+          return;
+        }
+        if (provider === "azure-openai" && !apiKey) {
+          sendJson(res, 400, {
+            error:
+              "Enter an Azure OpenAI API key in Playground or set AZURE_OPENAI_API_KEY in .env.local.",
+          });
+          return;
+        }
+        if (apiKey && endpoint.startsWith("http://") && !isLoopbackEndpoint(endpoint)) {
+          sendJson(res, 400, {
+            error: "Use HTTPS when sending an API key to a non-local model endpoint.",
+          });
+          return;
+        }
+
+        let deploymentName = "";
+        let apiVersion = "";
+        const requestedModel = typeof body.model === "string" ? body.model.trim() : "";
+        let modelId = requestedModel || cfg.defaultModel;
+        if (provider === "groq" && modelId.startsWith("groq:")) {
+          modelId = modelId.slice("groq:".length).trim();
+        }
+        if (provider === "azure-openai") {
+          deploymentName =
+            typeof body.deploymentName === "string" && body.deploymentName.trim()
+              ? body.deploymentName.trim()
+              : cfg.azureDeploymentName;
+          apiVersion =
+            typeof body.apiVersion === "string" && body.apiVersion.trim()
+              ? body.apiVersion.trim()
+              : cfg.azureApiVersion;
+          if (!deploymentName || deploymentName.length > 200) {
+            sendJson(res, 400, { error: "Enter the Azure deployment name." });
+            return;
+          }
+          if (!/^\d{4}-\d{2}-\d{2}(?:-preview)?$/.test(apiVersion)) {
+            sendJson(res, 400, {
+              error: "Enter an Azure API version in YYYY-MM-DD or YYYY-MM-DD-preview format.",
+            });
+            return;
+          }
+          modelId = deploymentName;
+        } else if (!modelId || modelId.length > 200) {
+          sendJson(res, 400, { error: "Enter a model ID." });
+          return;
+        }
+        const providerName =
+          provider === "groq"
+            ? "Groq"
+            : provider === "azure-openai"
+              ? "Azure OpenAI"
+              : "OpenAI-compatible provider";
 
         const temperature =
           typeof body.temperature === "number" && Number.isFinite(body.temperature)
@@ -343,23 +500,39 @@ function attachMiddleware(
         try {
           for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
             const payload: Record<string, unknown> = {
-              model: modelId,
               messages: conversation,
               temperature,
               max_tokens: maxTokens,
             };
+            if (provider !== "azure-openai") payload.model = modelId;
             if (openAiTools.length > 0 && round < MAX_TOOL_ROUNDS) {
               payload.tools = openAiTools;
               payload.tool_choice = "auto";
             }
 
-            const upstream = await fetch(`${cfg.endpoint}/chat/completions`, {
+            const requestUrl =
+              provider === "azure-openai"
+                ? new URL(
+                    `${endpoint}/openai/deployments/${encodeURIComponent(deploymentName)}/chat/completions`,
+                  )
+                : new URL(`${endpoint}/chat/completions`);
+            if (provider === "azure-openai") {
+              requestUrl.searchParams.set("api-version", apiVersion);
+            }
+            const requestHeaders: Record<string, string> = {
+              "Content-Type": "application/json",
+            };
+            if (provider === "azure-openai") {
+              requestHeaders["api-key"] = apiKey;
+            } else if (apiKey) {
+              requestHeaders.Authorization = `Bearer ${apiKey}`;
+            }
+
+            const upstream = await fetch(requestUrl, {
               method: "POST",
-              headers: {
-                Authorization: `Bearer ${cfg.apiKey}`,
-                "Content-Type": "application/json",
-              },
+              headers: requestHeaders,
               body: JSON.stringify(payload),
+              redirect: "error",
             });
 
             const json = (await upstream.json().catch(() => null)) as {
@@ -376,7 +549,7 @@ function attachMiddleware(
 
             if (!upstream.ok) {
               const msg =
-                json?.error?.message ?? `Groq API returned HTTP ${upstream.status}.`;
+                json?.error?.message ?? `${providerName} returned HTTP ${upstream.status}.`;
               sendJson(res, upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502, {
                 error: msg,
               });
@@ -391,7 +564,7 @@ function attachMiddleware(
               sendJson(res, 200, {
                 reply: (message?.content ?? "").trim(),
                 model: modelId,
-                endpoint: cfg.endpoint,
+                endpoint,
                 temperature,
                 maxTokens,
                 usage: lastUsage,
@@ -468,7 +641,7 @@ function attachMiddleware(
           }
         } catch (err) {
           sendJson(res, 502, {
-            error: err instanceof Error ? err.message : "Failed to reach Groq API.",
+            error: err instanceof Error ? err.message : `Failed to reach ${providerName} API.`,
           });
         }
       })();

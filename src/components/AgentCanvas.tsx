@@ -29,6 +29,10 @@ import {
   type McpServer,
   type McpTool,
 } from "../lib/types";
+import type {
+  ProviderRuntimeDefaults,
+  ProviderSettingsByModel,
+} from "../lib/modelProviders";
 import type { Finding } from "../lib/validate";
 import AgentRunner from "./AgentRunner";
 import AgentTopologyGraph from "./AgentTopologyGraph";
@@ -52,6 +56,8 @@ type AgentCanvasProps = {
   draft: AgentDraft;
   servers: McpServer[];
   tools: McpTool[];
+  providerSettings: ProviderSettingsByModel;
+  onProviderDefaults: (defaults: ProviderRuntimeDefaults) => void;
   findings: Finding[];
   dirty: boolean;
   onNewAgent: () => void;
@@ -108,6 +114,8 @@ export default function AgentCanvas({
   draft,
   servers,
   tools,
+  providerSettings,
+  onProviderDefaults,
   findings,
   dirty,
   onNewAgent,
@@ -272,7 +280,13 @@ export default function AgentCanvas({
         onDrop={handleDrop}
       >
         {view === "run" ? (
-          <AgentRunner draft={draft} servers={servers} tools={tools} />
+          <AgentRunner
+            draft={draft}
+            servers={servers}
+            tools={tools}
+            providerSettings={providerSettings}
+            onProviderDefaults={onProviderDefaults}
+          />
         ) : groups.length === 0 ? (
           <div
             className={cn(

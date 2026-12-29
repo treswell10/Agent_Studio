@@ -68,6 +68,23 @@ type RuntimeStatus = {
   agentModel: string;
   temperature: number;
   maxTokens: number;
+  providerDefaults?: {
+    groq: { endpoint: string };
+    openaiCompatible: { endpoint: string; configured: boolean };
+    azureOpenAI: {
+      endpoint: string;
+      deploymentName: string;
+      apiVersion: string;
+      configured: boolean;
+    };
+  };
+};
+
+type ModelProvider = "groq" | "openai-compatible" | "azure-openai";
+type ProviderSettings = {
+  endpoint: string;
+  apiKey: string;
+  apiVersion: string;
 };
 
 type PlaygroundProps = {
@@ -89,17 +106,51 @@ const PLAYGROUND_PANEL_WIDTHS = {
   trace: { min: 260, max: 480 },
 };
 
-const MODEL_PRESETS = [
-  DEFAULT_AGENT_MODEL,
-  "groq:llama-3.3-70b-versatile",
-  "groq:llama-3.1-8b-instant",
-];
+const DEFAULT_PROVIDER_SETTINGS: Record<ModelProvider, ProviderSettings> = {
+  groq: { endpoint: DEFAULT_GROQ_ENDPOINT, apiKey: "", apiVersion: "" },
+  "openai-compatible": { endpoint: "https://api.openai.com/v1", apiKey: "", apiVersion: "" },
+  "azure-openai": { endpoint: "", apiKey: "", apiVersion: "2024-10-21" },
+};
+
+const MODEL_PROVIDER_LABELS: Record<ModelProvider, string> = {
+  groq: "Groq",
+  "openai-compatible": "OpenAI-compatible",
+  "azure-openai": "Azure OpenAI",
+};
+
+const MODEL_PRESETS: Record<ModelProvider, string[]> = {
+  groq: ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
+  "openai-compatible": ["gpt-4.1", "gpt-4.1-mini"],
+  "azure-openai": [],
+};
+
+function parseAgentModel(raw: string): {
+  provider: ModelProvider;
+  modelId: string;
+  deploymentName: string;
+} {
+  const model = raw.trim();
+  const separator = model.indexOf(":");
+  if (separator <= 0) {
+    return { provider: "openai-compatible", modelId: model, deploymentName: "" };
+  }
+
+  const modelProvider = model.slice(0, separator).toLowerCase();
+  const modelId = model.slice(separator + 1).trim();
+  if (modelProvider === "groq") {
+    return { provider: "groq", modelId, deploymentName: "" };
+  }
+  if (modelProvider === "azure" || modelProvider === "azure-openai") {
+    return { provider: "azure-openai", modelId: "", deploymentName: modelId };
+  }
+  return { provider: "openai-compatible", modelId, deploymentName: "" };
+}
 
 const STARTER_PROMPTS = [
   "What tools do you have access to, and how should I use you?",
   "Look up the latest Pydantic AI docs for creating an Agent with MCP tools.",
   "Summarize the difference between temperature 0.2 and 0.9 in 3 concise bullets.",
-  "Explain how to call an OpenAI-compatible Groq endpoint with fetch.",
+  "Explain how to call an OpenAI-compatible model endpoint with fetch.",
 ];
 
 export default function Playground({
@@ -112,7 +163,23 @@ export default function Playground({
   agentServers,
 }: PlaygroundProps) {
   const [sourceAgentId, setSourceAgentId] = useState<string>(selectedAgentId ?? "custom");
-  const [model, setModel] = useState<string>(currentDraft.model || DEFAULT_AGENT_MODEL);
+  const initialModel = parseAgentModel(currentDraft.model || DEFAULT_AGENT_MODEL);
+  const [provider, setProvider] = useState<ModelProvider>(initialModel.provider);
+  const [modelIds, setModelIds] = useState<Record<ModelProvider, string>>(() => ({
+    groq:
+      initialModel.provider === "groq"
+        ? initialModel.modelId
+        : MODEL_PRESETS.groq[0],
+    "openai-compatible":
+      initialModel.provider === "openai-compatible"
+        ? initialModel.modelId
+        : MODEL_PRESETS["openai-compatible"][0],
+    "azure-openai": "",
+  }));
+  const model = modelIds[provider];
+  const [deploymentName, setDeploymentName] = useState<string>(initialModel.deploymentName);
+  const [providerSettings, setProviderSettings] =
+    useState<Record<ModelProvider, ProviderSettings>>(DEFAULT_PROVIDER_SETTINGS);
   const [instructions, setInstructions] = useState<string>(currentDraft.instructions);
   const [temperature, setTemperature] = useState<number>(DEFAULT_TEMPERATURE);
   const [maxTokens, setMaxTokens] = useState<number>(DEFAULT_MAX_TOKENS);
@@ -150,6 +217,23 @@ export default function Playground({
     else setTraceWidth(nextWidth);
   }
 
+  function updateCurrentProviderSettings(patch: Partial<ProviderSettings>) {
+    setProviderSettings((previous) => ({
+      ...previous,
+      [provider]: { ...previous[provider], ...patch },
+    }));
+  }
+
+  function updateCurrentModel(value: string) {
+    setModelIds((previous) => ({ ...previous, [provider]: value }));
+  }
+
+  function selectProvider(value: string) {
+    if (value === "groq" || value === "openai-compatible" || value === "azure-openai") {
+      setProvider(value);
+    }
+  }
+
   const serverById = useMemo(() => new Map(servers.map((s) => [s.id, s])), [servers]);
   const remoteTools = useMemo(
     () =>
@@ -176,6 +260,50 @@ export default function Playground({
         const data = (await res.json()) as RuntimeStatus;
         if (!cancelled) {
           setStatus(data);
+          const providerDefaults = data.providerDefaults;
+          if (providerDefaults) {
+            setProviderSettings((previous) => ({
+              ...previous,
+              groq: {
+                ...previous.groq,
+                endpoint:
+                  previous.groq.endpoint === DEFAULT_GROQ_ENDPOINT
+                    ? providerDefaults.groq.endpoint
+                    : previous.groq.endpoint,
+              },
+              "openai-compatible": {
+                ...previous["openai-compatible"],
+                endpoint:
+                  previous["openai-compatible"].endpoint === "https://api.openai.com/v1"
+                    ? providerDefaults.openaiCompatible.endpoint
+                    : previous["openai-compatible"].endpoint,
+              },
+              "azure-openai": {
+                ...previous["azure-openai"],
+                endpoint:
+                  previous["azure-openai"].endpoint ||
+                  providerDefaults.azureOpenAI.endpoint,
+                apiVersion:
+                  previous["azure-openai"].apiVersion === "2024-10-21"
+                    ? providerDefaults.azureOpenAI.apiVersion
+                    : previous["azure-openai"].apiVersion,
+              },
+            }));
+            setDeploymentName(
+              (previous) => previous || providerDefaults.azureOpenAI.deploymentName,
+            );
+          } else {
+            setProviderSettings((previous) => ({
+              ...previous,
+              groq: {
+                ...previous.groq,
+                endpoint:
+                  previous.groq.endpoint === DEFAULT_GROQ_ENDPOINT
+                    ? data.endpoint
+                    : previous.groq.endpoint,
+              },
+            }));
+          }
           setTemperature(data.temperature);
           setMaxTokens(data.maxTokens);
         }
@@ -185,7 +313,7 @@ export default function Playground({
           setStatusError(
             err instanceof Error && err.message
               ? err.message
-              : "Local runner unavailable — start with `npm run dev` or `npm run preview` with GROQ_API_KEY in .env.local.",
+              : "Local runner unavailable — start the app with `npm run dev` or `npm run preview`.",
           );
         }
       });
@@ -243,7 +371,7 @@ export default function Playground({
     if (agentId === "custom") return;
 
     if (agentId === selectedAgentId) {
-      setModel(currentDraft.model.trim() || DEFAULT_AGENT_MODEL);
+      loadModelConfig(currentDraft.model.trim() || DEFAULT_AGENT_MODEL);
       setInstructions(currentDraft.instructions);
       setEnabledToolIds([...currentDraft.toolIds]);
       return;
@@ -251,7 +379,7 @@ export default function Playground({
 
     const found = agents.find((a) => a.id === agentId);
     if (!found) return;
-    setModel(found.model.trim() || DEFAULT_AGENT_MODEL);
+    loadModelConfig(found.model.trim() || DEFAULT_AGENT_MODEL);
     setInstructions(found.instructions);
     const linkedIds = agentTools
       .filter((link) => link.agent_id === found.id)
@@ -264,6 +392,17 @@ export default function Playground({
     loadAgentConfig(sourceAgentId);
     setTemperature(status?.temperature ?? DEFAULT_TEMPERATURE);
     setMaxTokens(status?.maxTokens ?? DEFAULT_MAX_TOKENS);
+  }
+
+  function loadModelConfig(rawModel: string) {
+    const parsed = parseAgentModel(rawModel || DEFAULT_AGENT_MODEL);
+    setProvider(parsed.provider);
+    setModelIds((previous) => ({
+      ...previous,
+      [parsed.provider]:
+        parsed.modelId || previous[parsed.provider] || MODEL_PRESETS[parsed.provider][0] || "",
+    }));
+    setDeploymentName(parsed.deploymentName);
   }
 
   function toggleTool(toolId: string) {
@@ -352,7 +491,13 @@ export default function Playground({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: model.trim() || DEFAULT_AGENT_MODEL,
+          provider,
+          endpoint,
+          apiKey: providerSettings[provider].apiKey,
+          model: provider === "azure-openai" ? deploymentName.trim() : model.trim(),
+          deploymentName: provider === "azure-openai" ? deploymentName.trim() : undefined,
+          apiVersion:
+            provider === "azure-openai" ? providerSettings[provider].apiVersion : undefined,
           instructions,
           temperature,
           maxTokens,
@@ -417,7 +562,11 @@ export default function Playground({
     const payload = {
       exportedAt: new Date().toISOString(),
       agent: activeAgentName,
-      model: model.trim() || DEFAULT_AGENT_MODEL,
+      provider,
+      endpoint,
+      model: provider === "azure-openai" ? deploymentName.trim() : model.trim(),
+      apiVersion:
+        provider === "azure-openai" ? providerSettings[provider].apiVersion : undefined,
       temperature,
       maxTokens,
       instructions,
@@ -431,7 +580,36 @@ export default function Playground({
     );
   }
 
-  const endpoint = status?.endpoint ?? DEFAULT_GROQ_ENDPOINT;
+  const activeProviderSettings = providerSettings[provider];
+  const endpoint =
+    activeProviderSettings.endpoint.trim() ||
+    (provider === "groq" ? status?.endpoint ?? DEFAULT_GROQ_ENDPOINT : "");
+  const activeModel = provider === "azure-openai" ? deploymentName.trim() : model.trim();
+  const providerConfigured =
+    provider === "groq"
+      ? Boolean(status?.configured || activeProviderSettings.apiKey.trim())
+      : provider === "azure-openai"
+        ? Boolean(
+            endpoint &&
+              deploymentName.trim() &&
+            (activeProviderSettings.apiKey.trim() ||
+              status?.providerDefaults?.azureOpenAI.configured) &&
+              activeProviderSettings.apiVersion.trim(),
+          )
+        : Boolean(endpoint);
+  const providerStatusLabel = statusError
+    ? "Runner offline"
+    : provider === "groq" && !status
+      ? "Checking…"
+      : providerConfigured
+        ? provider === "groq"
+          ? "Groq ready"
+          : `${MODEL_PROVIDER_LABELS[provider]} set`
+        : provider === "groq"
+          ? "Add Groq API key"
+          : provider === "azure-openai"
+            ? "Configure Azure"
+            : "Set API URL";
   const gridWidth =
     workspaceWidth || workspaceRef.current?.getBoundingClientRect().width || window.innerWidth;
   const availablePanelWidth =
@@ -532,36 +710,142 @@ export default function Playground({
               )}
             </div>
 
-            <div>
-              <label htmlFor="pg-model" className={labelClass}>
-                Model
-              </label>
-              <input
-                id="pg-model"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder={DEFAULT_AGENT_MODEL}
-                className={cn(inputClass, "mt-1 font-mono")}
-                spellCheck={false}
-              />
-              <div className="mt-1.5 flex flex-wrap gap-1">
-                {MODEL_PRESETS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setModel(preset)}
-                    className={cn(
-                      "cursor-pointer rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors",
-                      model.trim() === preset
-                        ? "border-primary bg-primary/15 text-foreground"
-                        : "border-border bg-background text-muted-foreground hover:border-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {preset}
-                  </button>
-                ))}
+            <section className="space-y-3 rounded-xl border border-border bg-background/65 p-3">
+              <div>
+                <label htmlFor="pg-provider" className={labelClass}>
+                  Model provider
+                </label>
+                <select
+                  id="pg-provider"
+                  value={provider}
+                  onChange={(event) => selectProvider(event.target.value)}
+                  className={cn(inputClass, "mt-1 cursor-pointer")}
+                >
+                  <option value="groq">Groq</option>
+                  <option value="openai-compatible">OpenAI-compatible API</option>
+                  <option value="azure-openai">Azure OpenAI</option>
+                </select>
+                <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                  OpenAI-compatible supports OpenAI, OpenRouter, Ollama, LM Studio, vLLM, and
+                  compatible gateways. Native Anthropic/Gemini APIs need a compatible gateway.
+                </p>
               </div>
-            </div>
+
+              <div>
+                <label htmlFor="pg-endpoint" className={labelClass}>
+                  {provider === "azure-openai" ? "Resource endpoint" : "API base URL"}
+                </label>
+                <input
+                  id="pg-endpoint"
+                  type="url"
+                  value={activeProviderSettings.endpoint}
+                  onChange={(event) => updateCurrentProviderSettings({ endpoint: event.target.value })}
+                  placeholder={
+                    provider === "groq"
+                      ? DEFAULT_GROQ_ENDPOINT
+                      : provider === "azure-openai"
+                        ? "https://your-resource.openai.azure.com"
+                        : "https://api.openai.com/v1"
+                  }
+                  className={cn(inputClass, "mt-1 font-mono")}
+                  spellCheck={false}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="pg-api-key" className={labelClass}>
+                  API key
+                </label>
+                <input
+                  id="pg-api-key"
+                  type="password"
+                  autoComplete="new-password"
+                  value={activeProviderSettings.apiKey}
+                  onChange={(event) => updateCurrentProviderSettings({ apiKey: event.target.value })}
+                  placeholder={
+                    provider === "groq"
+                      ? "Optional — uses .env.local when blank"
+                      : provider === "azure-openai"
+                        ? "Optional — uses AZURE_OPENAI_API_KEY when set"
+                        : "Optional — uses OPENAI_API_KEY when set"
+                  }
+                  className={cn(inputClass, "mt-1 font-mono")}
+                  spellCheck={false}
+                />
+                <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                  A key entered here stays in page memory and is sent only to your local runner. It
+                  is never saved to your account.
+                </p>
+              </div>
+
+              {provider === "azure-openai" && (
+                <>
+                  <div>
+                    <label htmlFor="pg-deployment" className={labelClass}>
+                      Deployment name
+                    </label>
+                    <input
+                      id="pg-deployment"
+                      value={deploymentName}
+                      onChange={(event) => setDeploymentName(event.target.value)}
+                      placeholder="your Azure deployment"
+                      className={cn(inputClass, "mt-1 font-mono")}
+                      spellCheck={false}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="pg-api-version" className={labelClass}>
+                      API version
+                    </label>
+                    <input
+                      id="pg-api-version"
+                      value={activeProviderSettings.apiVersion}
+                      onChange={(event) =>
+                        updateCurrentProviderSettings({ apiVersion: event.target.value })
+                      }
+                      placeholder="2024-10-21"
+                      className={cn(inputClass, "mt-1 font-mono")}
+                      spellCheck={false}
+                    />
+                  </div>
+                </>
+              )}
+            </section>
+
+            {provider !== "azure-openai" && (
+              <div>
+                <label htmlFor="pg-model" className={labelClass}>
+                  Model ID
+                </label>
+                <input
+                  id="pg-model"
+                  value={model}
+                  onChange={(event) => updateCurrentModel(event.target.value)}
+                  placeholder={provider === "groq" ? "openai/gpt-oss-120b" : "gpt-4.1"}
+                  className={cn(inputClass, "mt-1 font-mono")}
+                  spellCheck={false}
+                />
+                {MODEL_PRESETS[provider].length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {MODEL_PRESETS[provider].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => updateCurrentModel(preset)}
+                        className={cn(
+                          "cursor-pointer rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors",
+                          model.trim() === preset
+                            ? "border-primary bg-primary/15 text-foreground"
+                            : "border-border bg-background text-muted-foreground hover:border-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div>
               <div className="flex items-center justify-between">
@@ -712,11 +996,11 @@ export default function Playground({
               <h1 className="truncate font-heading text-sm font-semibold text-foreground">
                 Playground
               </h1>
-              <Badge tone={status?.configured ? "ok" : statusError ? "error" : "neutral"} dot>
-                {status?.configured ? "Groq ready" : statusError ? "Offline" : "Checking…"}
+              <Badge tone={statusError ? "error" : providerConfigured ? "ok" : "neutral"} dot>
+                {providerStatusLabel}
               </Badge>
               <code className="hidden truncate font-mono text-[10px] text-muted-foreground sm:inline">
-                {model.trim() || DEFAULT_AGENT_MODEL}
+                {activeModel || "Choose a model"}
               </code>
             </div>
             <div className="flex items-center gap-1.5">
@@ -865,7 +1149,7 @@ export default function Playground({
                 {running && (
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Spinner className="size-3.5" />
-                    <span>Running {model.trim() || DEFAULT_AGENT_MODEL}…</span>
+                    <span>Running {activeModel || "model"}…</span>
                   </div>
                 )}
 

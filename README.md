@@ -44,8 +44,14 @@ Set the following values in `.env.local`:
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | Yes | Your Supabase project URL |
 | `VITE_SUPABASE_ANON_KEY` | Yes | Supabase browser key; database access is restricted by Row Level Security |
-| `GROQ_API_KEY` | For local runs | API key used by the local Vite agent runner |
-| `GROQ_ENDPOINT` | No | OpenAI-compatible API endpoint; defaults to `https://api.groq.com/openai/v1` |
+| `GROQ_API_KEY` | For Groq runs | Server-side Groq key; can also be entered for the current Run or Playground session |
+| `GROQ_ENDPOINT` | No | Groq-compatible base URL; defaults to `https://api.groq.com/openai/v1` |
+| `OPENAI_API_KEY` | For hosted OpenAI-compatible APIs | Server-side key; omit for keyless local endpoints |
+| `OPENAI_ENDPOINT` | No | OpenAI-compatible base URL; defaults to `https://api.openai.com/v1` |
+| `AZURE_OPENAI_API_KEY` | For Azure OpenAI | Server-side Azure key; can also be entered for the current Run or Playground session |
+| `AZURE_OPENAI_ENDPOINT` | For Azure OpenAI | Azure resource root, such as `https://your-resource.openai.azure.com` |
+| `AZURE_OPENAI_DEPLOYMENT` | For Azure OpenAI | Azure model deployment name |
+| `AZURE_OPENAI_API_VERSION` | No | Azure API version; defaults to `2024-10-21` |
 | `MODEL` | No | Default model; defaults to `openai/gpt-oss-120b` |
 | `TEMPERATURE` | No | Default generation temperature; defaults to `0.7` |
 | `MAX_TOKENS` | No | Default response token limit; defaults to `1000` |
@@ -76,7 +82,9 @@ Open the local URL printed by Vite (normally `http://localhost:5173`). Create an
 
 ## Local agent runner
 
-The Run view and Playground call `/api/agent/*` endpoints supplied by the Vite dev and preview middleware. Set `GROQ_API_KEY` in `.env.local` and restart Vite to enable live runs. The key stays on the local server and is not sent as a browser environment variable.
+The Run view and Playground call `/api/agent/*` endpoints supplied by the Vite dev and preview middleware. Both support Groq, OpenAI-compatible Chat Completions endpoints (including OpenAI, OpenRouter, Ollama, LM Studio, and vLLM), and Azure OpenAI. In Studio, choose the provider and model in the Inspector, then expand **Connection settings** for its base URL, API key, or Azure API version. In Playground, use **Parameters** to configure the provider, model ID, endpoint, API key, or Azure deployment and API version. Native Anthropic and Gemini APIs are not implemented directly; use an OpenAI-compatible gateway for those providers.
+
+For persistent credentials, set the relevant provider variables in `.env.local` and restart Vite. Keys entered in Inspector connection settings or Playground Parameters are kept in page memory and sent to the same-origin local runner only when you run a prompt; they are not saved to Supabase, browser storage, or transcript exports. Never put provider secrets in a `VITE_*` variable.
 
 `npm run build` creates the client assets in `dist`. A static deployment of those assets does not include the Vite agent-runner endpoints; production hosting that needs live agent runs must provide a suitable backend for `/api/agent/status` and `/api/agent/run`.
 

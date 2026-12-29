@@ -11,7 +11,14 @@ import {
   UserRound,
 } from "lucide-react";
 import { cn } from "../lib/cn";
-import { DEFAULT_AGENT_MODEL } from "../lib/defaults";
+import { DEFAULT_AGENT_MODEL, DEFAULT_MODEL_ID } from "../lib/defaults";
+import {
+  formatAgentModel,
+  parseAgentModel,
+  type ModelProvider,
+  type ProviderSettings,
+  type ProviderSettingsByModel,
+} from "../lib/modelProviders";
 import type { Agent, AgentDraft } from "../lib/types";
 import type { Finding, FindingSeverity, FindingTarget } from "../lib/validate";
 import {
@@ -67,7 +74,9 @@ type InspectorProps = {
   saving: boolean;
   findings: Finding[];
   findingsOpen: boolean;
+  providerSettings: ProviderSettingsByModel;
   onPatch: (patch: Partial<Pick<AgentDraft, "name" | "model" | "instructions">>) => void;
+  onProviderSettingsChange: (provider: ModelProvider, patch: Partial<ProviderSettings>) => void;
   onSave: () => void;
   onClose: () => void;
   onValidate: () => void;
@@ -85,7 +94,9 @@ export default function Inspector({
   saving,
   findings,
   findingsOpen,
+  providerSettings,
   onPatch,
+  onProviderSettingsChange,
   onSave,
   onClose,
   onValidate,
@@ -105,6 +116,29 @@ export default function Inspector({
 
   const errorCount = findings.filter((finding) => finding.severity === "error").length;
   const approxTokens = Math.max(0, Math.ceil(draft.instructions.trim().length / 4));
+  const parsedModel = parseAgentModel(draft.model || DEFAULT_AGENT_MODEL);
+  const activeProviderSettings = providerSettings[parsedModel.provider];
+
+  function changeModelProvider(provider: ModelProvider) {
+    const modelId =
+      provider === "groq"
+        ? parsedModel.provider === "groq"
+          ? parsedModel.modelId
+          : DEFAULT_MODEL_ID
+        : provider === "azure-openai"
+          ? providerSettings["azure-openai"].deploymentName
+          : parsedModel.provider === "openai-compatible"
+            ? parsedModel.modelId
+            : "gpt-4.1";
+    onPatch({ model: formatAgentModel(provider, modelId) });
+  }
+
+  function changeModelId(modelId: string) {
+    onPatch({ model: formatAgentModel(parsedModel.provider, modelId) });
+    if (parsedModel.provider === "azure-openai") {
+      onProviderSettingsChange("azure-openai", { deploymentName: modelId });
+    }
+  }
 
   return (
     <aside
@@ -175,13 +209,41 @@ export default function Inspector({
           </div>
 
           <div>
-            <label htmlFor="agent-model" className={labelClass}>
-              Model
+            <label htmlFor="agent-model-provider" className={labelClass}>
+              Model provider
+            </label>
+            <select
+              id="agent-model-provider"
+              value={parsedModel.provider}
+              onChange={(event) => {
+                const provider = event.target.value;
+                if (
+                  provider === "groq" ||
+                  provider === "openai-compatible" ||
+                  provider === "azure-openai"
+                ) {
+                  changeModelProvider(provider);
+                }
+              }}
+              className={cn(inputClass, "mt-1 cursor-pointer")}
+            >
+              <option value="groq">Groq</option>
+              <option value="openai-compatible">OpenAI-compatible</option>
+              <option value="azure-openai">Azure OpenAI</option>
+            </select>
+
+            <label htmlFor="agent-model" className={`${labelClass} mt-3`}>
+              {parsedModel.provider === "azure-openai" ? "Deployment name" : "Model ID"}
             </label>
             <input
               id="agent-model"
-              value={draft.model}
-              onChange={(event) => onPatch({ model: event.target.value })}
+              value={
+                parsedModel.modelId ||
+                (parsedModel.provider === "azure-openai"
+                  ? activeProviderSettings.deploymentName
+                  : "")
+              }
+              onChange={(event) => changeModelId(event.target.value)}
               className={cn(
                 inputClass,
                 "mt-1 font-mono",
@@ -189,7 +251,13 @@ export default function Inspector({
                   (finding) => finding.id === "model-empty" || finding.id === "model-format",
                 ) && "border-destructive",
               )}
-              placeholder={DEFAULT_AGENT_MODEL}
+              placeholder={
+                parsedModel.provider === "groq"
+                  ? "openai/gpt-oss-120b"
+                  : parsedModel.provider === "azure-openai"
+                    ? "your Azure deployment"
+                    : "gpt-4.1"
+              }
               spellCheck={false}
               autoComplete="off"
             />
@@ -211,10 +279,87 @@ export default function Inspector({
               ))}
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              Use <code className="font-mono text-foreground">provider:model</code> format. Test
-              this agent live in the{" "}
-              <span className="font-medium text-foreground">Run</span> view.
+              Provider and model are saved with the agent. Configure its connection details below.
             </p>
+            <details className="mt-3 rounded-lg border border-border bg-panel-raised/50">
+              <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted/40">
+                Connection settings
+                <span className="ml-2 truncate font-mono text-[10px] font-normal text-muted-foreground">
+                  {activeProviderSettings.endpoint || "endpoint and credentials"}
+                </span>
+              </summary>
+              <div className="space-y-3 border-t border-border p-3">
+                <div>
+                  <label htmlFor="agent-provider-endpoint" className={labelClass}>
+                    {parsedModel.provider === "azure-openai"
+                      ? "Azure resource endpoint"
+                      : "API base URL"}
+                  </label>
+                  <input
+                    id="agent-provider-endpoint"
+                    type="url"
+                    value={activeProviderSettings.endpoint}
+                    onChange={(event) =>
+                      onProviderSettingsChange(parsedModel.provider, {
+                        endpoint: event.target.value,
+                      })
+                    }
+                    placeholder={
+                      parsedModel.provider === "groq"
+                        ? "https://api.groq.com/openai/v1"
+                        : parsedModel.provider === "azure-openai"
+                          ? "https://your-resource.openai.azure.com"
+                          : "https://api.openai.com/v1"
+                    }
+                    className={cn(inputClass, "mt-1 font-mono")}
+                    spellCheck={false}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="agent-provider-key" className={labelClass}>
+                    API key
+                  </label>
+                  <input
+                    id="agent-provider-key"
+                    type="password"
+                    autoComplete="new-password"
+                    value={activeProviderSettings.apiKey}
+                    onChange={(event) =>
+                      onProviderSettingsChange(parsedModel.provider, {
+                        apiKey: event.target.value,
+                      })
+                    }
+                    placeholder="Optional — uses the matching .env.local key when blank"
+                    className={cn(inputClass, "mt-1 font-mono")}
+                    spellCheck={false}
+                  />
+                </div>
+                {parsedModel.provider === "azure-openai" && (
+                  <div>
+                    <label htmlFor="agent-provider-version" className={labelClass}>
+                      Azure API version
+                    </label>
+                    <input
+                      id="agent-provider-version"
+                      value={activeProviderSettings.apiVersion}
+                      onChange={(event) =>
+                        onProviderSettingsChange("azure-openai", {
+                          apiVersion: event.target.value,
+                        })
+                      }
+                      placeholder="2024-10-21"
+                      className={cn(inputClass, "mt-1 font-mono")}
+                      spellCheck={false}
+                    />
+                  </div>
+                )}
+                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                  API keys stay in page memory and are not saved with this agent. Set them in
+                  <code className="mx-1 font-mono text-foreground">.env.local</code>
+                  for persistent server-side configuration.
+                </p>
+              </div>
+            </details>
           </div>
 
           <div>

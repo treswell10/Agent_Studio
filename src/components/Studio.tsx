@@ -34,6 +34,13 @@ import { importAgentDefinition } from "../lib/codegen/jsonDefinition";
 import { cn } from "../lib/cn";
 import type { AttachPayload, DetachPayload } from "../lib/dnd";
 import {
+  DEFAULT_PROVIDER_SETTINGS,
+  type ModelProvider,
+  type ProviderRuntimeDefaults,
+  type ProviderSettings,
+  type ProviderSettingsByModel,
+} from "../lib/modelProviders";
+import {
   EMPTY_DRAFT,
   draftEquals,
   type Agent,
@@ -183,6 +190,8 @@ export default function Studio({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<AgentDraft>(EMPTY_DRAFT);
+  const [providerSettings, setProviderSettings] =
+    useState<ProviderSettingsByModel>(DEFAULT_PROVIDER_SETTINGS);
 
   const [saving, setSaving] = useState(false);
   const [seedingDefaults, setSeedingDefaults] = useState(false);
@@ -206,6 +215,48 @@ export default function Studio({
   const importInputRef = useRef<HTMLInputElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const previousTitle = useRef<string>(typeof document === "undefined" ? "" : document.title);
+
+  const updateProviderSettings = useCallback(
+    (provider: ModelProvider, patch: Partial<ProviderSettings>) => {
+      setProviderSettings((previous) => ({
+        ...previous,
+        [provider]: { ...previous[provider], ...patch },
+      }));
+    },
+    [],
+  );
+
+  const applyProviderDefaults = useCallback((defaults: ProviderRuntimeDefaults) => {
+    setProviderSettings((previous) => ({
+      ...previous,
+      groq: {
+        ...previous.groq,
+        endpoint:
+          previous.groq.endpoint === DEFAULT_PROVIDER_SETTINGS.groq.endpoint
+            ? defaults.groq.endpoint
+            : previous.groq.endpoint,
+      },
+      "openai-compatible": {
+        ...previous["openai-compatible"],
+        endpoint:
+          previous["openai-compatible"].endpoint ===
+          DEFAULT_PROVIDER_SETTINGS["openai-compatible"].endpoint
+            ? defaults.openaiCompatible.endpoint
+            : previous["openai-compatible"].endpoint,
+      },
+      "azure-openai": {
+        ...previous["azure-openai"],
+        endpoint: previous["azure-openai"].endpoint || defaults.azureOpenAI.endpoint,
+        deploymentName:
+          previous["azure-openai"].deploymentName || defaults.azureOpenAI.deploymentName,
+        apiVersion:
+          previous["azure-openai"].apiVersion ===
+          DEFAULT_PROVIDER_SETTINGS["azure-openai"].apiVersion
+            ? defaults.azureOpenAI.apiVersion
+            : previous["azure-openai"].apiVersion,
+      },
+    }));
+  }, []);
 
   const resizePanel = useCallback(
     (side: PanelSide, requestedWidth: number) => {
@@ -1313,6 +1364,8 @@ export default function Studio({
               draft={draft}
               servers={servers}
               tools={tools}
+              providerSettings={providerSettings}
+              onProviderDefaults={applyProviderDefaults}
               findings={findings}
               dirty={dirty}
               onNewAgent={requestNewAgent}
@@ -1346,8 +1399,10 @@ export default function Studio({
               saving={saving}
               findings={findings}
               findingsOpen={findingsOpen}
+              providerSettings={providerSettings}
               onClose={() => setInspectorOpen(false)}
               onPatch={patchDraft}
+              onProviderSettingsChange={updateProviderSettings}
               onSave={() => void handleSave()}
               onValidate={() => setFindingsOpen((value) => !value)}
               onFocusTarget={focusTarget}

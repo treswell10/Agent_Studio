@@ -1,12 +1,25 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Bot, CircleAlert, Play, RotateCcw, Send, User, Wrench } from "lucide-react";
+import {
+  Bot,
+  CircleAlert,
+  Play,
+  RotateCcw,
+  Send,
+  User,
+  Wrench,
+} from "lucide-react";
 import { cn } from "../lib/cn";
 import {
   DEFAULT_AGENT_MODEL,
-  DEFAULT_GROQ_ENDPOINT,
   DEFAULT_MAX_TOKENS,
   DEFAULT_TEMPERATURE,
 } from "../lib/defaults";
+import {
+  parseAgentModel,
+  type ModelProvider,
+  type ProviderRuntimeDefaults,
+  type ProviderSettingsByModel,
+} from "../lib/modelProviders";
 import type { AgentDraft, McpServer, McpTool } from "../lib/types";
 import RichText from "./RichText";
 import { Badge, Button, Spinner } from "./ui";
@@ -43,12 +56,15 @@ type RuntimeStatus = {
   agentModel: string;
   temperature: number;
   maxTokens: number;
+  providerDefaults?: ProviderRuntimeDefaults;
 };
 
 type AgentRunnerProps = {
   draft: AgentDraft;
   servers: McpServer[];
   tools: McpTool[];
+  providerSettings: ProviderSettingsByModel;
+  onProviderDefaults: (defaults: ProviderRuntimeDefaults) => void;
 };
 
 const QUICK_PROMPTS = [
@@ -57,7 +73,19 @@ const QUICK_PROMPTS = [
   "Give me a quick 3-bullet summary of how Groq works with OpenAI-compatible APIs.",
 ];
 
-export default function AgentRunner({ draft, servers, tools }: AgentRunnerProps) {
+const MODEL_PROVIDER_LABELS: Record<ModelProvider, string> = {
+  groq: "Groq",
+  "openai-compatible": "OpenAI-compatible",
+  "azure-openai": "Azure OpenAI",
+};
+
+export default function AgentRunner({
+  draft,
+  servers,
+  tools,
+  providerSettings,
+  onProviderDefaults,
+}: AgentRunnerProps) {
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusTick, setStatusTick] = useState(0);
@@ -66,6 +94,15 @@ export default function AgentRunner({ draft, servers, tools }: AgentRunnerProps)
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const parsedModel = parseAgentModel(draft.model || DEFAULT_AGENT_MODEL);
+  const provider = parsedModel.provider;
+  const modelId = parsedModel.modelId;
+  const activeProviderSettings = providerSettings[provider];
+  const deploymentName =
+    provider === "azure-openai"
+      ? modelId || activeProviderSettings.deploymentName
+      : "";
 
   const attachedRemoteTools = useMemo(() => {
     const serverById = new Map(servers.map((s) => [s.id, s]));
@@ -100,21 +137,24 @@ export default function AgentRunner({ draft, servers, tools }: AgentRunnerProps)
         }
         if (!res.ok) throw new Error(`Local runner returned HTTP ${res.status}.`);
         const data = (await res.json()) as RuntimeStatus;
-        if (!cancelled) setStatus(data);
+        if (!cancelled) {
+          setStatus(data);
+          if (data.providerDefaults) onProviderDefaults(data.providerDefaults);
+        }
       })
       .catch((err) => {
         if (!cancelled) {
           setStatusError(
             err instanceof Error && err.message
               ? err.message
-              : "Local runner unavailable — start the app with `npm run dev` or `npm run preview` with GROQ_API_KEY in .env.local.",
+              : "Local runner unavailable — start the app with `npm run dev` or `npm run preview`.",
           );
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [statusTick]);
+  }, [onProviderDefaults, statusTick]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -141,7 +181,13 @@ export default function AgentRunner({ draft, servers, tools }: AgentRunnerProps)
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: draft.model.trim() || DEFAULT_AGENT_MODEL,
+          provider,
+          endpoint: activeProviderSettings.endpoint,
+          apiKey: activeProviderSettings.apiKey,
+          model: provider === "azure-openai" ? deploymentName.trim() : modelId.trim(),
+          deploymentName: provider === "azure-openai" ? deploymentName.trim() : undefined,
+          apiVersion:
+            provider === "azure-openai" ? activeProviderSettings.apiVersion : undefined,
           instructions: draft.instructions,
           temperature: status?.temperature ?? DEFAULT_TEMPERATURE,
           maxTokens: status?.maxTokens ?? DEFAULT_MAX_TOKENS,
@@ -184,8 +230,24 @@ export default function AgentRunner({ draft, servers, tools }: AgentRunnerProps)
     void sendPrompt(input);
   }
 
-  const effectiveModel = draft.model.trim() || status?.agentModel || DEFAULT_AGENT_MODEL;
-  const effectiveEndpoint = status?.endpoint ?? DEFAULT_GROQ_ENDPOINT;
+  const effectiveModel = provider === "azure-openai" ? deploymentName.trim() : modelId.trim();
+  const effectiveEndpoint = activeProviderSettings.endpoint;
+  const providerConfigured =
+    provider === "groq"
+      ? Boolean(status?.configured || activeProviderSettings.apiKey.trim())
+      : provider === "azure-openai"
+        ? Boolean(
+            effectiveEndpoint &&
+              deploymentName.trim() &&
+              activeProviderSettings.apiVersion.trim() &&
+              (activeProviderSettings.apiKey.trim() ||
+                status?.providerDefaults?.azureOpenAI.configured),
+          )
+        : Boolean(
+            effectiveEndpoint ||
+              activeProviderSettings.apiKey.trim() ||
+              status?.providerDefaults?.openaiCompatible.configured,
+          );
   const effectiveTemp = status?.temperature ?? DEFAULT_TEMPERATURE;
   const effectiveMaxTokens = status?.maxTokens ?? DEFAULT_MAX_TOKENS;
 
@@ -193,8 +255,12 @@ export default function AgentRunner({ draft, servers, tools }: AgentRunnerProps)
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-panel">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone={status?.configured ? "ok" : statusError ? "error" : "neutral"} dot>
-            {status?.configured ? "Groq ready" : statusError ? "Runner offline" : "Checking…"}
+          <Badge tone={statusError ? "error" : providerConfigured ? "ok" : "neutral"} dot>
+            {statusError
+              ? "Runner offline"
+              : providerConfigured
+                ? `${MODEL_PROVIDER_LABELS[provider]} ready`
+                : "Configure model"}
           </Badge>
           <code className="font-mono text-[10px] text-foreground">{effectiveModel}</code>
           <span className="font-mono text-[10px] text-muted-foreground">
@@ -243,15 +309,15 @@ export default function AgentRunner({ draft, servers, tools }: AgentRunnerProps)
         </div>
       )}
 
-      {!statusError && status && !status.configured && (
+      {!statusError && status && !providerConfigured && (
         <div
           role="alert"
           className="m-3 flex items-start gap-2 rounded-md border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200"
         >
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span>
-            <code>GROQ_API_KEY</code> is missing in <code>.env.local</code>. Add it and restart the
-            dev server.
+            No server-side provider key was detected. Configure a key in Inspector → Model →
+            Connection settings or in <code>.env.local</code>.
           </span>
         </div>
       )}
@@ -267,8 +333,8 @@ export default function AgentRunner({ draft, servers, tools }: AgentRunnerProps)
                 Run &ldquo;{draft.name.trim() || "Untitled agent"}&rdquo; live
               </p>
               <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-                Messages are sent through your local server using <code>GROQ_API_KEY</code> from{" "}
-                <code>.env.local</code>. Attached remote MCP tools are callable during the run.
+                Provider configuration is managed in the Inspector. Attached remote MCP tools are
+                callable during the run.
               </p>
             </div>
             <div className="flex max-w-lg flex-wrap justify-center gap-1.5">
