@@ -129,6 +129,18 @@
   background-size: 22px 22px, 100% 100%;
 }
 
+.studio-shell {
+  background-image:
+    radial-gradient(ellipse 60% 55% at 50% 0%, oklch(0.4 0.12 250 / 0.07), transparent 75%),
+    radial-gradient(ellipse 30% 45% at 100% 55%, oklch(0.42 0.1 195 / 0.035), transparent 80%);
+}
+
+.studio-canvas {
+  background-color: oklch(0.16 0.026 264);
+  background-image:
+    radial-gradient(ellipse 72% 45% at 50% 0%, oklch(0.37 0.11 250 / 0.075), transparent 78%);
+}
+
 /* Engineered range slider */
 input[type="range"].studio-slider {
   -webkit-appearance: none;

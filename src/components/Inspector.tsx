@@ -1,5 +1,15 @@
 import { useEffect, useRef } from "react";
-import { Braces, CopyPlus, FileCode, Save, ShieldCheck, Sparkles, Trash2, UserRound } from "lucide-react";
+import {
+  Braces,
+  ChevronLeft,
+  CopyPlus,
+  FileCode,
+  Save,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  UserRound,
+} from "lucide-react";
 import { cn } from "../lib/cn";
 import { DEFAULT_AGENT_MODEL, DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE } from "../lib/defaults";
 import type { Agent, AgentDraft } from "../lib/types";
@@ -51,6 +61,7 @@ type InspectorProps = {
   findingsOpen: boolean;
   onPatch: (patch: Partial<Pick<AgentDraft, "name" | "model" | "instructions">>) => void;
   onSave: () => void;
+  onClose: () => void;
   onValidate: () => void;
   onFocusTarget: (target: FindingTarget) => void;
   onExport: (kind: "json" | "python" | "env") => void;
@@ -68,6 +79,7 @@ export default function Inspector({
   findingsOpen,
   onPatch,
   onSave,
+  onClose,
   onValidate,
   onFocusTarget,
   onExport,
@@ -93,7 +105,7 @@ export default function Inspector({
     >
       <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-panel px-4 py-2.5">
         <div className="flex items-center gap-1.5">
-          <h2 className="font-heading text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <h2 className="font-heading text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
             Inspector
           </h2>
           {agent && dirty && (
@@ -103,16 +115,21 @@ export default function Inspector({
             </>
           )}
         </div>
-        <Button
-          size="sm"
-          variant="primary"
-          onClick={onSave}
-          disabled={!agent || !dirty || saving}
-          title="Save agent (Ctrl+S / Cmd+S)"
-        >
-          {saving ? <Spinner /> : <Save className="size-3.5" aria-hidden />}
-          {saving ? "Saving…" : "Save"}
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={onSave}
+            disabled={!agent || !dirty || saving}
+            title="Save agent (Ctrl+S / Cmd+S)"
+          >
+            {saving ? <Spinner /> : <Save className="size-3.5" aria-hidden />}
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          <IconButton label="Collapse inspector panel" onClick={onClose}>
+            <ChevronLeft className="size-4" aria-hidden />
+          </IconButton>
+        </div>
       </header>
 
       {!agent ? (

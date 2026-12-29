@@ -235,7 +235,7 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
             if (!cancelled && seeded.addedServers > 0) {
               const fresh = await loadServersAndTools();
               snapshot = { ...snapshot, servers: fresh.servers, tools: fresh.tools };
-              showToast(`Loaded ${seeded.addedTools} default tools from ${seeded.addedServers} starter MCP servers.`);
+              showToast(`Added ${seeded.addedTools} tools from ${seeded.addedServers} starter connections.`);
             }
             try {
               window.localStorage.setItem(seedFlag, "1");
@@ -292,11 +292,11 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
   useEffect(() => {
     if (loading) return;
     if (!selectedAgent) {
-      document.title = "MCP Agent Studio";
+      document.title = "Natively Studio";
       return;
     }
     const label = draft.name.trim() || "Untitled agent";
-    document.title = `${dirty ? "• " : ""}${label} — MCP Agent Studio`;
+    document.title = `${dirty ? "• " : ""}${label} — Natively Studio`;
   }, [dirty, draft.name, loading, selectedAgent]);
 
   // Warn before the tab closes / reloads while edits are unsaved.
@@ -845,15 +845,15 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
         /* ignore */
       }
       if (res.addedServers === 0) {
-        showToast("All default MCP servers are already in your workspace.");
+        showToast("Your starter connections are already in the workspace.");
         return;
       }
       const fresh = await loadServersAndTools();
       applyServerRefresh(fresh.servers, fresh.tools);
-      showToast(`Added ${res.addedServers} starter servers and ${res.addedTools} default tools.`);
+      showToast(`Added ${res.addedServers} connections and ${res.addedTools} tools.`);
     } catch (error) {
       showToast(
-        error instanceof Error ? error.message : "We couldn't add the default tools — try again.",
+        error instanceof Error ? error.message : "We couldn't add the starter connections — try again.",
       );
     } finally {
       setSeedingDefaults(false);
@@ -974,21 +974,21 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
   const canvasVisibility = mobilePane === "canvas" ? "flex" : "hidden lg:flex";
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-background">
-      <header className="relative flex h-13 shrink-0 items-center gap-2 border-b border-border/80 bg-panel/85 px-3 backdrop-blur-md sm:gap-3 sm:px-4">
+    <div className="studio-shell relative isolate flex h-[100dvh] flex-col overflow-hidden bg-background">
+      <header className="relative flex h-13 shrink-0 items-center gap-2 border-b border-primary/20 bg-panel/75 px-3 shadow-[0_8px_32px_-24px_oklch(0.7_0.16_205/0.55)] backdrop-blur-xl sm:gap-3 sm:px-4">
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-primary/35 to-transparent" />
         <div className="flex shrink-0 items-center gap-2">
           <img
             src="/studio-icon.svg"
             alt=""
-            className="size-6 rounded-md shadow-[0_0_14px_-4px_oklch(0.64_0.175_256/0.6)]"
+            className="size-6 rounded-md shadow-[0_0_18px_-3px_oklch(0.72_0.15_200/0.75)]"
             aria-hidden
           />
-          <span className="hidden font-heading text-sm font-semibold tracking-tight text-foreground sm:inline">
-            MCP Agent Studio
+          <span className="hidden bg-gradient-to-r from-foreground via-foreground to-cyan-200 bg-clip-text font-heading text-sm font-semibold tracking-tight text-transparent sm:inline">
+            Natively Studio
           </span>
-          <span className="font-heading text-sm font-semibold tracking-tight text-foreground sm:hidden">
-            MCP
+          <span className="bg-gradient-to-r from-foreground to-cyan-200 bg-clip-text font-heading text-sm font-semibold tracking-tight text-transparent sm:hidden">
+            Natively
           </span>
         </div>
 
@@ -1027,7 +1027,7 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
                 onSelect={requestSelectAgent}
                 onDelete={requestDeleteAgent}
               />
-              <Button size="sm" variant="secondary" onClick={requestNewAgent} aria-label="New agent">
+              <Button size="sm" variant="primary" onClick={requestNewAgent} aria-label="New agent">
                 <Plus className="size-3.5" aria-hidden />
                 <span className="hidden sm:inline">New agent</span>
               </Button>
@@ -1054,11 +1054,8 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
           )}
         </div>
 
-        <p className="hidden shrink-0 text-[11px] text-muted-foreground xl:block">
-          Groq default · Run tab tests locally via .env.local.
-        </p>
         <span
-          className="hidden max-w-[180px] shrink-0 truncate font-mono text-[11px] text-muted-foreground md:inline"
+          className="hidden max-w-[200px] shrink-0 truncate border-l border-border/80 pl-3 text-xs text-muted-foreground md:inline"
           title={email}
         >
           {email}
@@ -1080,7 +1077,7 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
         />
       ) : (
         <>
-          <div className="flex shrink-0 items-center justify-center border-b border-border bg-panel px-3 py-1.5 lg:hidden">
+          <div className="flex shrink-0 items-center justify-center border-b border-border/80 bg-panel/80 px-3 py-1.5 backdrop-blur-xl lg:hidden">
             <Segmented<MobilePane>
               label="Studio pane"
               value={mobilePane}
@@ -1096,7 +1093,7 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
           <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[320px_minmax(0,1fr)_360px]">
             <PaletteRail
               className={cn(
-                "border-b border-border lg:border-b-0 lg:border-r",
+                "border-b border-primary/15 lg:border-b-0 lg:border-r",
                 paneClass("palette"),
               )}
               servers={servers}
@@ -1141,7 +1138,7 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
             />
 
             <Inspector
-              className={cn("border-l border-border", paneClass("inspector"))}
+              className={cn("border-l border-primary/15", paneClass("inspector"))}
               agent={selectedAgent}
               draft={draft}
               dirty={dirty}

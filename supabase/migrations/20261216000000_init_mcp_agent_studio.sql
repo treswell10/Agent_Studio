@@ -1,4 +1,4 @@
--- MCP Agent Studio — initial schema, RLS, and grants
+-- Natively Studio — initial schema, RLS, and grants
 --
 -- Scope: the server registry (remote https + local stdio), discovered tools,
 -- agents, and the two join tables that define an agent's tool set.

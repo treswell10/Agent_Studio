@@ -231,13 +231,13 @@ export default function AddServerDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={isEditing ? "Edit MCP server" : "Add MCP server"}
+      title={isEditing ? "Edit connection" : "Add connection"}
       description={
         isEditing
           ? tab === "http"
-            ? "Update this server and retry discovery."
-            : "Update this local stdio server configuration."
-          : "Remote servers are discovered live. Local stdio servers are config-only."
+            ? "Update this connection and refresh its available tools."
+            : "Update this local connection configuration."
+          : "Connect a remote tool source or configure a local source."
       }
       widthClass="max-w-lg"
       initialFocusRef={nameRef}
@@ -287,7 +287,7 @@ export default function AddServerDialog({
           <div className="space-y-3">
             {!isEditing && (
               <div>
-                <p className={labelClass}>Public MCP presets</p>
+                <p className={labelClass}>Starter connections</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {DEFAULT_REMOTE_SERVERS.map((preset) => (
                     <button

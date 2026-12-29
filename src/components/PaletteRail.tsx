@@ -34,6 +34,7 @@ type PaletteRailProps = {
   hasAgent: boolean;
   discovering: Record<string, boolean>;
   onAddServer: () => void;
+  onClose: () => void;
   onEditServer: (server: McpServer) => void;
   onRefreshDiscovery: (serverId: string) => void;
   onDeleteServer: (server: McpServer) => void;
@@ -72,6 +73,7 @@ export default function PaletteRail({
   hasAgent,
   discovering,
   onAddServer,
+  onClose,
   onEditServer,
   onRefreshDiscovery,
   onDeleteServer,
@@ -183,27 +185,35 @@ export default function PaletteRail({
   return (
     <div className={cn("min-h-0 flex-1 overflow-y-auto bg-panel", className)}>
       {/* ------------------------------ Server registry ------------------------------ */}
-      <section aria-labelledby="registry-heading">
+      <section aria-labelledby="connections-heading">
         <header className="flex items-center justify-between gap-2 px-3 pb-2 pt-3">
-          <h2
-            id="registry-heading"
-            className="font-heading text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
-          >
-            MCP servers
-          </h2>
-          <Button size="sm" variant="primary" onClick={onAddServer}>
+          <div className="flex min-w-0 items-center gap-2">
+            <h2
+              id="connections-heading"
+              className="font-heading text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+            >
+              Connections
+            </h2>
+            <span className="rounded-full border border-border/80 bg-background/70 px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+              {servers.length}
+            </span>
+          </div>
+          <Button size="sm" variant="secondary" onClick={onAddServer}>
             <Plus className="size-3.5" aria-hidden />
-            Add server
+            Add connection
           </Button>
+          <IconButton label="Collapse connections panel" onClick={onClose}>
+            <ChevronRight className="size-4" aria-hidden />
+          </IconButton>
         </header>
 
         {servers.length === 0 ? (
-          <div className="mx-3 mb-3 rounded-lg border border-dashed border-border bg-background/50 px-3 py-4 text-center">
+          <div className="mx-3 mb-3 rounded-xl border border-dashed border-border/80 bg-background/45 px-3 py-4 text-center">
             <Server className="mx-auto mb-1.5 size-4 text-muted-foreground" aria-hidden />
-            <p className="text-xs font-medium text-foreground">No MCP servers yet</p>
+            <p className="text-xs font-medium text-foreground">No connections yet</p>
             <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              Register a remote server and the studio pulls in its real tool list, or load our
-              verified starter pack right away.
+              Connect a tool source to discover its capabilities, or start with a curated set of
+              public connections.
             </p>
             <Button
               size="sm"
@@ -213,7 +223,7 @@ export default function PaletteRail({
               onClick={onLoadDefaults}
             >
               {seedingDefaults ? <Spinner /> : <Sparkles className="size-3.5" aria-hidden />}
-              {seedingDefaults ? "Loading defaults…" : "Load default tools"}
+              {seedingDefaults ? "Preparing connections…" : "Add starter connections"}
             </Button>
           </div>
         ) : (
@@ -228,12 +238,15 @@ export default function PaletteRail({
                   key={server.id}
                   data-server-row={server.id}
                   tabIndex={-1}
-                  className="rounded-lg border border-border bg-panel-raised p-2 outline-none transition-colors duration-150 ease-out focus-visible:border-primary"
+                  className="rounded-lg border border-border/80 bg-panel-raised p-2.5 outline-none transition-colors duration-150 ease-out hover:border-primary/45 focus-visible:border-primary"
                 >
                   <div className="flex items-start justify-between gap-1.5">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-medium text-foreground">{server.name}</p>
-                      <p className="mt-0.5 break-all font-mono text-[11px] leading-snug text-muted-foreground">
+                      <p
+                        className="mt-0.5 truncate font-mono text-[11px] leading-snug text-muted-foreground"
+                        title={server.transport === "http" ? server.url ?? "" : stdioCommandLine(server)}
+                      >
                         {server.transport === "http" ? server.url : stdioCommandLine(server)}
                       </p>
                     </div>
@@ -362,13 +375,13 @@ export default function PaletteRail({
       </section>
 
       {/* --------------------------------- Tool palette --------------------------------- */}
-      <section aria-labelledby="palette-heading" className="border-t border-border">
+      <section aria-labelledby="palette-heading" className="border-t border-primary/15">
         <header className="flex items-center justify-between gap-2 px-3 pb-1.5 pt-3">
           <h2
             id="palette-heading"
-            className="font-heading text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+            className="font-heading text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
           >
-            Tool palette
+            Tool library
           </h2>
           <div className="flex items-center gap-2">
             {hasMissingDefaults && (
@@ -402,7 +415,7 @@ export default function PaletteRail({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Filter tools… (press /)"
+              placeholder="Search tools… (press /)"
               className={cn(inputClass, "pl-7 pr-7")}
               autoComplete="off"
             />
@@ -443,8 +456,8 @@ export default function PaletteRail({
           {!hasPaletteItems ? (
             <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-[11px] leading-relaxed text-muted-foreground">
               {servers.length === 0
-                ? "Tools appear here once you register a server and its discovery succeeds."
-                : "No discovered tools yet — run Refresh discovery on a remote server, or add a local stdio server."}
+                ? "Connect a source to discover tools, then add the ones your agent needs."
+                : "No tools discovered yet. Refresh a connection or add a local source."}
             </p>
           ) : (
             <div className="space-y-3">
@@ -550,8 +563,10 @@ export default function PaletteRail({
                               startDrag(event, { kind: "server", serverId: server.id });
                             }}
                             className={cn(
-                              "rounded-md border bg-panel-raised p-2 transition-colors duration-150 ease-out",
-                              attached ? "border-accent/50" : "border-border hover:border-muted-foreground",
+                              "rounded-md border bg-panel-raised p-2.5 transition-colors duration-150 ease-out",
+                              attached
+                                ? "border-accent/50"
+                                : "border-border/80 hover:border-primary/45",
                               hasAgent && "cursor-grab active:cursor-grabbing",
                             )}
                           >
@@ -566,7 +581,7 @@ export default function PaletteRail({
                                 onToggle={() => onToggleServer(server.id)}
                               />
                             </div>
-                            <p className="mt-0.5 break-all font-mono text-[11px] leading-snug text-muted-foreground">
+                            <p className="mt-0.5 line-clamp-2 break-words font-mono text-[11px] leading-snug text-muted-foreground">
                               {stdioCommandLine(server)}
                             </p>
                             <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
@@ -701,8 +716,10 @@ function ToolCard({
           onDragStart(event);
         }}
         className={cn(
-          "rounded-md border bg-panel-raised p-2 transition-colors duration-150 ease-out",
-          attached ? "border-accent/50" : "border-border hover:border-muted-foreground",
+          "rounded-md border bg-panel-raised p-2.5 transition-colors duration-150 ease-out",
+          attached
+            ? "border-accent/50"
+            : "border-border/80 hover:border-primary/45",
           hasAgent && "cursor-grab active:cursor-grabbing",
         )}
       >

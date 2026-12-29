@@ -183,10 +183,10 @@ export default function AuthScreen() {
             <Blocks className="size-5 text-primary" aria-hidden />
           </span>
           <h1 className="font-heading text-lg font-semibold tracking-tight text-foreground">
-            MCP Agent Studio
+            Natively Studio
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Compose agents from your MCP servers&rsquo; tools.
+            Design AI agents, connect tools, and test them in one visual workspace.
           </p>
         </header>
 

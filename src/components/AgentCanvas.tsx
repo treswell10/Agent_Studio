@@ -183,7 +183,7 @@ export default function AgentCanvas({
     return (
       <section
         aria-label="Agent canvas"
-        className={cn("flex min-h-0 flex-1 flex-col bg-background", className)}
+        className={cn("studio-canvas flex min-h-0 flex-1 flex-col", className)}
       >
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
           <span className="flex size-11 items-center justify-center rounded-xl border border-border bg-panel">
@@ -191,8 +191,7 @@ export default function AgentCanvas({
           </span>
           <h2 className="font-heading text-sm font-semibold text-foreground">No agent yet</h2>
           <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-            Create an agent, then attach MCP tools here to compose it. The studio only exports an
-            agent definition — nothing runs in this app.
+            Create an agent, add the tools it needs, then test it or export a portable definition.
           </p>
           <Button variant="primary" onClick={onNewAgent}>
             <Plus className="size-3.5" aria-hidden />
@@ -206,9 +205,9 @@ export default function AgentCanvas({
   return (
     <section
       aria-label="Agent canvas"
-      className={cn("flex min-h-0 flex-1 flex-col bg-background", className)}
+      className={cn("studio-canvas flex min-h-0 flex-1 flex-col", className)}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/15 bg-panel/55 px-4 py-2.5 backdrop-blur-md">
         <div className="min-w-0">
           <h2 className="truncate font-heading text-sm font-semibold text-foreground">
             {draft.name.trim() || "Untitled agent"}
@@ -311,11 +310,11 @@ export default function AgentCanvas({
                 key={group.server.id}
                 data-canvas-server={group.server.id}
                 aria-label={`${group.server.name} tools`}
-                className="overflow-hidden rounded-lg border border-border bg-panel"
+                className="overflow-hidden rounded-lg border border-border/90 bg-panel"
               >
-                <header className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+                <header className="flex items-center justify-between gap-2 border-b border-border/80 bg-panel-raised/60 px-3 py-2">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <Server className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                    <Server className="size-3.5 shrink-0 text-primary" aria-hidden />
                     <h3 className="truncate text-xs font-medium text-foreground">
                       {group.server.name}
                     </h3>
@@ -339,7 +338,7 @@ export default function AgentCanvas({
                   </div>
                 </header>
 
-                <ul className="divide-y divide-border">
+                <ul className="divide-y divide-border/80">
                   {group.entries.map((entry) =>
                     entry.kind === "tool" ? (
                       <li
@@ -439,10 +438,10 @@ export default function AgentCanvas({
               onDragLeave={handleRemoveDragLeave}
               onDrop={handleRemoveDrop}
               className={cn(
-                "sticky bottom-0 mt-auto flex items-center justify-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-[11px] transition-colors duration-150 ease-out",
+                "sticky bottom-0 mt-auto flex w-fit max-w-full self-center items-center justify-center gap-1.5 rounded-full border border-dashed px-4 py-2 text-[11px] shadow-lg shadow-black/15 backdrop-blur-md transition-colors duration-150 ease-out",
                 removeOver
                   ? "border-destructive bg-destructive/15 text-destructive"
-                  : "border-border bg-background/95 text-muted-foreground",
+                  : "border-border bg-panel/95 text-muted-foreground",
               )}
             >
               <Trash2 className="size-3.5" aria-hidden />
