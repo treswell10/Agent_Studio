@@ -17,7 +17,7 @@ import { cn } from "../lib/cn";
 export const inputClass =
   "h-8 w-full rounded-lg border border-border/90 bg-background/90 px-2.5 text-xs text-foreground placeholder:text-muted-foreground/55 shadow-[inset_0_1px_2px_oklch(0_0_0/0.22)] transition-all duration-150 ease-out hover:border-muted-foreground/80 focus:border-primary focus:bg-background focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-60";
 
-export const labelClass = "block text-[11px] font-medium tracking-[0.01em] text-muted-foreground";
+export const labelClass = "block text-xs font-medium tracking-[0.01em] text-muted-foreground";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 type ButtonSize = "sm" | "md";

@@ -191,7 +191,7 @@ export default function PaletteRail({
           <div className="flex min-w-0 items-center gap-2">
             <h2
               id="connections-heading"
-              className="font-heading text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+              className="font-heading text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground"
             >
               Connections
             </h2>
@@ -390,7 +390,7 @@ export default function PaletteRail({
         <header className="flex items-center justify-between gap-2 px-3 pb-1.5 pt-3">
           <h2
             id="palette-heading"
-            className="font-heading text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+            className="font-heading text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground"
           >
             Tool library
           </h2>

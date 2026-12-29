@@ -11,7 +11,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { cn } from "../lib/cn";
-import { DEFAULT_AGENT_MODEL, DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE } from "../lib/defaults";
+import { DEFAULT_AGENT_MODEL } from "../lib/defaults";
 import type { Agent, AgentDraft } from "../lib/types";
 import type { Finding, FindingSeverity, FindingTarget } from "../lib/validate";
 import {
@@ -211,11 +211,9 @@ export default function Inspector({
               ))}
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              Pydantic AI model string in{" "}
-              <code className="font-mono text-foreground">provider:model</code> form. Default:{" "}
-              <code className="font-mono text-foreground">{DEFAULT_AGENT_MODEL}</code> (temp{" "}
-              {DEFAULT_TEMPERATURE}, max {DEFAULT_MAX_TOKENS} tokens) — test live in the{" "}
-              <span className="font-medium text-foreground">Run</span> tab.
+              Use <code className="font-mono text-foreground">provider:model</code> format. Test
+              this agent live in the{" "}
+              <span className="font-medium text-foreground">Run</span> view.
             </p>
           </div>
 
