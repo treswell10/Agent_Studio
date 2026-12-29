@@ -50,6 +50,7 @@ import AgentSwitcher from "./AgentSwitcher";
 import ExportDialog, { type ExportKind } from "./ExportDialog";
 import Inspector from "./Inspector";
 import PaletteRail from "./PaletteRail";
+import PanelResizeHandle from "./PanelResizeHandle";
 import Playground from "./Playground";
 import ThemeSelect, { type ThemeMode } from "./ThemeSelect";
 import { Button, ConfirmDialog, IconButton, Segmented, Spinner } from "./ui";
@@ -134,84 +135,6 @@ function reconcileLinks(
     agentTools: agentTools.filter((link) => toolIds.has(link.tool_id)),
     agentServers: agentServers.filter((link) => serverIds.has(link.server_id)),
   };
-}
-
-function PanelResizeHandle({
-  side,
-  width,
-  minWidth,
-  maxWidth,
-  onResize,
-}: {
-  side: PanelSide;
-  width: number;
-  minWidth: number;
-  maxWidth: number;
-  onResize: (side: PanelSide, width: number) => void;
-}) {
-  const start = useRef<{ x: number; width: number } | null>(null);
-  const label = side === "connections" ? "connections panel" : "inspector panel";
-
-  return (
-    <div
-      role="separator"
-      aria-label={`Resize ${label}`}
-      aria-orientation="vertical"
-      aria-valuemin={minWidth}
-      aria-valuemax={maxWidth}
-      aria-valuenow={width}
-      tabIndex={0}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        start.current = { x: event.clientX, width };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={(event) => {
-        if (!start.current) return;
-        const pointerDelta = event.clientX - start.current.x;
-        onResize(side, start.current.width + (side === "connections" ? pointerDelta : -pointerDelta));
-      }}
-      onPointerUp={() => {
-        start.current = null;
-      }}
-      onPointerCancel={() => {
-        start.current = null;
-      }}
-      onKeyDown={(event) => {
-        const step = event.shiftKey ? 64 : 16;
-        if (event.key === "Home") {
-          event.preventDefault();
-          onResize(side, minWidth);
-        } else if (event.key === "End") {
-          event.preventDefault();
-          onResize(side, maxWidth);
-        } else if (
-          (side === "connections" && event.key === "ArrowRight") ||
-          (side === "inspector" && event.key === "ArrowLeft")
-        ) {
-          event.preventDefault();
-          onResize(side, width + step);
-        } else if (
-          (side === "connections" && event.key === "ArrowLeft") ||
-          (side === "inspector" && event.key === "ArrowRight")
-        ) {
-          event.preventDefault();
-          onResize(side, width - step);
-        }
-      }}
-      className="group relative hidden w-2 touch-none cursor-col-resize items-center justify-center outline-none lg:flex focus-visible:bg-primary/10"
-    >
-      <span
-        aria-hidden
-        className="absolute inset-y-0 w-px bg-border/80 transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary"
-      />
-      <span
-        aria-hidden
-        className="relative h-8 w-1 rounded-full bg-transparent transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary"
-      />
-    </div>
-  );
 }
 
 function CollapsedPanelRail({
@@ -1373,11 +1296,12 @@ export default function Studio({
             />
             {connectionsOpen ? (
               <PanelResizeHandle
-                side="connections"
+                label="Connections"
+                side="left"
                 width={connectionsWidth}
                 minWidth={PANEL_WIDTHS.connections.min}
                 maxWidth={connectionsMaxWidth}
-                onResize={resizePanel}
+                onResize={(width) => resizePanel("connections", width)}
               />
             ) : (
               <CollapsedPanelRail side="connections" onOpen={() => setConnectionsOpen(true)} />
@@ -1401,11 +1325,12 @@ export default function Studio({
 
             {inspectorOpen ? (
               <PanelResizeHandle
-                side="inspector"
+                label="Inspector"
+                side="right"
                 width={inspectorWidth}
                 minWidth={PANEL_WIDTHS.inspector.min}
                 maxWidth={inspectorMaxWidth}
-                onResize={resizePanel}
+                onResize={(width) => resizePanel("inspector", width)}
               />
             ) : (
               <CollapsedPanelRail side="inspector" onOpen={() => setInspectorOpen(true)} />

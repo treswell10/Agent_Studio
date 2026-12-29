@@ -31,6 +31,7 @@ import type {
   McpTool,
 } from "../lib/types";
 import RichText from "./RichText";
+import PanelResizeHandle from "./PanelResizeHandle";
 import { Badge, Button, Spinner, inputClass, labelClass } from "./ui";
 
 type ToolCallTrace = {
@@ -79,6 +80,15 @@ type PlaygroundProps = {
   agentServers: AgentServerLink[];
 };
 
+type PlaygroundPanelSide = "config" | "trace";
+
+const PLAYGROUND_PANEL_DIVIDER_WIDTH = 8;
+const PLAYGROUND_CHAT_MIN_WIDTH = 360;
+const PLAYGROUND_PANEL_WIDTHS = {
+  config: { min: 260, max: 560 },
+  trace: { min: 260, max: 480 },
+};
+
 const MODEL_PRESETS = [
   DEFAULT_AGENT_MODEL,
   "groq:llama-3.3-70b-versatile",
@@ -117,9 +127,28 @@ export default function Playground({
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [mobilePanel, setMobilePanel] = useState<"chat" | "config" | "trace">("chat");
+  const [configWidth, setConfigWidth] = useState(360);
+  const [traceWidth, setTraceWidth] = useState(360);
+  const [workspaceWidth, setWorkspaceWidth] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+
+  function resizePanel(side: PlaygroundPanelSide, requestedWidth: number) {
+    const bounds = PLAYGROUND_PANEL_WIDTHS[side];
+    const gridWidth = workspaceRef.current?.getBoundingClientRect().width ?? window.innerWidth;
+    const availableWidth =
+      gridWidth -
+      PLAYGROUND_CHAT_MIN_WIDTH -
+      PLAYGROUND_PANEL_DIVIDER_WIDTH * 2;
+    const otherWidth = side === "config" ? traceWidth : configWidth;
+    const maxWidth = Math.max(bounds.min, Math.min(bounds.max, availableWidth - otherWidth));
+    const nextWidth = Math.max(bounds.min, Math.min(maxWidth, requestedWidth));
+
+    if (side === "config") setConfigWidth(nextWidth);
+    else setTraceWidth(nextWidth);
+  }
 
   const serverById = useMemo(() => new Map(servers.map((s) => [s.id, s])), [servers]);
   const remoteTools = useMemo(
@@ -171,6 +200,38 @@ export default function Playground({
     },
     [],
   );
+
+  useEffect(() => {
+    function fitPanelsToViewport() {
+      if (window.innerWidth < 1024) return;
+      const gridWidth = workspaceRef.current?.getBoundingClientRect().width;
+      if (!gridWidth) return;
+      setWorkspaceWidth((current) => (current === gridWidth ? current : gridWidth));
+
+      let overflow =
+        configWidth +
+        traceWidth -
+        (gridWidth - PLAYGROUND_CHAT_MIN_WIDTH - PLAYGROUND_PANEL_DIVIDER_WIDTH * 2);
+      if (overflow <= 0) return;
+
+      const nextTraceWidth = Math.max(
+        PLAYGROUND_PANEL_WIDTHS.trace.min,
+        traceWidth - overflow,
+      );
+      overflow -= traceWidth - nextTraceWidth;
+      const nextConfigWidth = Math.max(
+        PLAYGROUND_PANEL_WIDTHS.config.min,
+        configWidth - overflow,
+      );
+
+      if (nextTraceWidth !== traceWidth) setTraceWidth(nextTraceWidth);
+      if (nextConfigWidth !== configWidth) setConfigWidth(nextConfigWidth);
+    }
+
+    fitPanelsToViewport();
+    window.addEventListener("resize", fitPanelsToViewport);
+    return () => window.removeEventListener("resize", fitPanelsToViewport);
+  }, [configWidth, traceWidth]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -371,6 +432,31 @@ export default function Playground({
   }
 
   const endpoint = status?.endpoint ?? DEFAULT_GROQ_ENDPOINT;
+  const gridWidth =
+    workspaceWidth || workspaceRef.current?.getBoundingClientRect().width || window.innerWidth;
+  const availablePanelWidth =
+    gridWidth - PLAYGROUND_CHAT_MIN_WIDTH - PLAYGROUND_PANEL_DIVIDER_WIDTH * 2;
+  const configMaxWidth = Math.max(
+    PLAYGROUND_PANEL_WIDTHS.config.min,
+    Math.min(
+      PLAYGROUND_PANEL_WIDTHS.config.max,
+      availablePanelWidth - traceWidth,
+    ),
+  );
+  const traceMaxWidth = Math.max(
+    PLAYGROUND_PANEL_WIDTHS.trace.min,
+    Math.min(
+      PLAYGROUND_PANEL_WIDTHS.trace.max,
+      availablePanelWidth - configWidth,
+    ),
+  );
+  const gridTemplateColumns = [
+    `${configWidth}px`,
+    `${PLAYGROUND_PANEL_DIVIDER_WIDTH}px`,
+    `minmax(${PLAYGROUND_CHAT_MIN_WIDTH}px, 1fr)`,
+    `${PLAYGROUND_PANEL_DIVIDER_WIDTH}px`,
+    `${traceWidth}px`,
+  ].join(" ");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
@@ -393,7 +479,11 @@ export default function Playground({
         ))}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[310px_minmax(0,1fr)_320px]">
+      <div
+        ref={workspaceRef}
+        className="flex min-h-0 flex-1 flex-col lg:grid"
+        style={{ gridTemplateColumns }}
+      >
         {/* ----------------------- Left: Playground config ----------------------- */}
         <aside
           aria-label="Playground configuration"
@@ -599,6 +689,14 @@ export default function Playground({
             </div>
           </div>
         </aside>
+        <PanelResizeHandle
+          label="Playground parameters"
+          side="left"
+          width={configWidth}
+          minWidth={PLAYGROUND_PANEL_WIDTHS.config.min}
+          maxWidth={configMaxWidth}
+          onResize={(width) => resizePanel("config", width)}
+        />
 
         {/* ------------------------- Center: Chat arena ------------------------- */}
         <section
@@ -813,6 +911,14 @@ export default function Playground({
             </div>
           </form>
         </section>
+        <PanelResizeHandle
+          label="Playground trace and metrics"
+          side="right"
+          width={traceWidth}
+          minWidth={PLAYGROUND_PANEL_WIDTHS.trace.min}
+          maxWidth={traceMaxWidth}
+          onResize={(width) => resizePanel("trace", width)}
+        />
 
         {/* ---------------------- Right: Telemetry & trace ---------------------- */}
         <aside
