@@ -1,21 +1,60 @@
+import { useLayoutEffect, useState } from "react";
 import { CircleAlert, Loader2 } from "lucide-react";
 import AuthScreen from "./components/AuthScreen";
 import Studio from "./components/Studio";
+import type { ThemeMode } from "./components/ThemeSelect";
 import { signOut, useSession } from "./lib/auth";
 import { supabaseConfigError } from "./lib/supabase";
 
+const THEME_STORAGE_KEY = "natively-studio:theme";
+
+function readThemePreference(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "system" || saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Keep the default theme if browser storage is unavailable.
+  }
+  return "dark";
+}
+
 export default function App() {
   const { session, loading } = useSession();
+  const [theme, setTheme] = useState<ThemeMode>(readThemePreference);
+
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    const applyTheme = () => {
+      const resolved = theme === "system" ? (media.matches ? "light" : "dark") : theme;
+      document.documentElement.dataset.theme = resolved;
+      document.documentElement.classList.toggle("dark", resolved === "dark");
+    };
+
+    applyTheme();
+    media.addEventListener("change", applyTheme);
+    return () => media.removeEventListener("change", applyTheme);
+  }, [theme]);
+
+  function handleThemeChange(next: ThemeMode) {
+    setTheme(next);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // Theme selection still applies for this session without browser storage.
+    }
+  }
 
   if (supabaseConfigError) return <ConfigErrorScreen message={supabaseConfigError} />;
   if (loading) return <SessionSplash />;
-  if (!session) return <AuthScreen />;
+  if (!session) return <AuthScreen theme={theme} onThemeChange={handleThemeChange} />;
 
   return (
     <Studio
       userId={session.user.id}
       email={session.user.email ?? "your account"}
       onSignOut={signOut}
+      theme={theme}
+      onThemeChange={handleThemeChange}
     />
   );
 }

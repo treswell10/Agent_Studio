@@ -51,6 +51,7 @@ import ExportDialog, { type ExportKind } from "./ExportDialog";
 import Inspector from "./Inspector";
 import PaletteRail from "./PaletteRail";
 import Playground from "./Playground";
+import ThemeSelect, { type ThemeMode } from "./ThemeSelect";
 import { Button, ConfirmDialog, IconButton, Segmented, Spinner } from "./ui";
 
 const SELECTED_KEY = "mcp-agent-studio:selected-agent";
@@ -79,6 +80,8 @@ type StudioProps = {
   userId: string;
   email: string;
   onSignOut: () => Promise<void>;
+  theme: ThemeMode;
+  onThemeChange: (theme: ThemeMode) => void;
 };
 
 function readStoredSelection(): string | null {
@@ -240,7 +243,13 @@ function CollapsedPanelRail({
   );
 }
 
-export default function Studio({ userId, email, onSignOut }: StudioProps) {
+export default function Studio({
+  userId,
+  email,
+  onSignOut,
+  theme,
+  onThemeChange,
+}: StudioProps) {
   const [servers, setServers] = useState<McpServer[]>([]);
   const [tools, setTools] = useState<McpTool[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -1285,6 +1294,11 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
           )}
         </div>
 
+        <ThemeSelect
+          value={theme}
+          onChange={onThemeChange}
+          className="hidden lg:inline-flex"
+        />
         <span
           className="hidden max-w-[200px] shrink-0 truncate border-l border-border/80 pl-3 text-xs text-muted-foreground md:inline"
           title={email}
@@ -1308,7 +1322,7 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
         />
       ) : (
         <>
-          <div className="flex shrink-0 items-center justify-center border-b border-border/80 bg-panel/80 px-3 py-1.5 backdrop-blur-xl lg:hidden">
+          <div className="flex shrink-0 items-center justify-between border-b border-border/80 bg-panel/80 px-3 py-1.5 backdrop-blur-xl lg:hidden">
             <Segmented<MobilePane>
               label="Studio pane"
               value={mobilePane}
@@ -1319,6 +1333,7 @@ export default function Studio({ userId, email, onSignOut }: StudioProps) {
                 { value: "inspector", label: "Inspector" },
               ]}
             />
+            <ThemeSelect value={theme} onChange={onThemeChange} />
           </div>
 
           <div

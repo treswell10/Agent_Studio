@@ -18,6 +18,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import ThemeSelect, { type ThemeMode } from "./ThemeSelect";
 
 type Mode = "signin" | "signup";
 
@@ -54,7 +55,13 @@ function friendlyAuthError(message: string): string {
 const INPUT_CLASS =
   "h-10 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground/60 transition-colors duration-150 ease-out hover:border-muted-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 aria-invalid:border-destructive";
 
-export default function AuthScreen() {
+export default function AuthScreen({
+  theme,
+  onThemeChange,
+}: {
+  theme: ThemeMode;
+  onThemeChange: (theme: ThemeMode) => void;
+}) {
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -172,6 +179,11 @@ export default function AuthScreen() {
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-12">
+      <ThemeSelect
+        value={theme}
+        onChange={onThemeChange}
+        className="absolute right-4 top-4 z-10"
+      />
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_36rem_at_50%_-8%,oklch(0.62_0.16_258/0.18),transparent_70%)]"
